@@ -300,6 +300,9 @@ fn status(t: &Telemetry, sound: &CdrSound) -> CdrStatus {
         country: t.country.clone(),
         services: t.services.clone(),
         service: t.service,
+        // The analogue programme is the demodulator's, which adds these.
+        analogue: false,
+        on_analogue: false,
         unavailable: None,
     }
 }
