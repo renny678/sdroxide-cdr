@@ -1163,8 +1163,8 @@ fn equalise(l: &Layout, grid: &[Complex32]) -> Cells {
                     None => row[..c].fill(here),
                     Some(b) => {
                         let from = row[b];
-                        for k in b + 1..c {
-                            row[k] = between(from, here, k - b, c - b);
+                        for (n, h) in row[b..c].iter_mut().enumerate().skip(1) {
+                            *h = between(from, here, n, c - b);
                         }
                     }
                 }
