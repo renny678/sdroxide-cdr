@@ -19,8 +19,8 @@ use num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 use sdroxide_types::{CdrCodeRate, CdrModulation};
 
-use crate::ldpc;
 use crate::layout::{Elem, Layout};
+use crate::ldpc;
 use crate::mux::{AudioUnit, DATA_BROADCAST, DataUnit, Nit, Smct, SmctEntry};
 use crate::params::{FS, SUBFRAME_LEN};
 use crate::phy::{
@@ -286,19 +286,22 @@ impl Transmitter {
             None => (self.noise_units(self.plan.sound[0], 30), 7),
         };
         let second = self.noise_units(self.plan.sound[1], 20);
-        let programme = |i: usize, units: Vec<Vec<u8>>, sample_rate_code, channels_code| write::Sub {
-            start_time: Some(self.start_time),
-            streams: vec![write::Stream {
-                rate_100: self.plan.rate_100(i),
-                sample_rate_code,
-                channels_code,
-                language: *b"chi",
-            }],
-            audio: units.into_iter().map(|data| AudioUnit { stream: 0, data }).collect(),
-            data: Vec::new(),
-        };
-        let mut subs =
-            vec![programme(0, first, sample_rate_code, 2).bytes(), programme(1, second, 5, 1).bytes()];
+        let programme =
+            |i: usize, units: Vec<Vec<u8>>, sample_rate_code, channels_code| write::Sub {
+                start_time: Some(self.start_time),
+                streams: vec![write::Stream {
+                    rate_100: self.plan.rate_100(i),
+                    sample_rate_code,
+                    channels_code,
+                    language: *b"chi",
+                }],
+                audio: units.into_iter().map(|data| AudioUnit { stream: 0, data }).collect(),
+                data: Vec::new(),
+            };
+        let mut subs = vec![
+            programme(0, first, sample_rate_code, 2).bytes(),
+            programme(1, second, 5, 1).bytes(),
+        ];
         if let Some(text) = &self.config.text {
             let text = write::Sub {
                 start_time: Some(self.start_time),

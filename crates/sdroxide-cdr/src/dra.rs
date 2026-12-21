@@ -233,11 +233,9 @@ impl Decoder {
         if unsafe { (self.api.info)(self.handle.as_ptr(), &mut info) } != 0 {
             return Some(None);
         }
-        let (Ok(channels), Ok(sample_rate), Ok(len)) = (
-            usize::try_from(info.channels),
-            u32::try_from(info.sample_rate),
-            usize::try_from(len),
-        ) else {
+        let (Ok(channels), Ok(sample_rate), Ok(len)) =
+            (usize::try_from(info.channels), u32::try_from(info.sample_rate), usize::try_from(len))
+        else {
             return Some(None);
         };
         if pcm.is_null() || channels == 0 || !(8000..=192_000).contains(&sample_rate) {

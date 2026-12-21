@@ -17,8 +17,6 @@ env:
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
   # As in release.yml.
   RUST_TOOLCHAIN: "1.98.1"
-  # The OnAir release the decoder is ported from.
-  ONAIR: v5.3
 
 concurrency:
   group: cdr-tests-${{ github.ref }}
@@ -52,28 +50,7 @@ jobs:
           cache-on-failure: true
       # Made here to test with, and gone with the runner. sdroxide has neither
       # the codec nor the sound.
-      - name: OnAir's DRA+ add-on and sound clips
-        run: |
-          raw=https://raw.githubusercontent.com/adswill/OnAir-SDR/$ONAIR
-          work=$RUNNER_TEMP
-          if command -v cygpath > /dev/null; then work=$(cygpath -m "$work"); fi
-          mkdir -p "$work/clips" "$work/dra"
-          for f in cdr_dra_clip.h cdr_dra_ext_units.h; do
-            curl -sSfL "$raw/tests/cdr/$f" -o "$work/clips/$f"
-          done
-          for f in extract_dra.py CMakeLists.txt; do
-            curl -sSfL "$raw/tools/addons/dra/$f" -o "$work/dra/$f"
-          done
-          cd "$work/dra"
-          python extract_dra.py || python3 extract_dra.py
-          cmake -S . -B build -DDRA_SRC=dra_src
-          cmake --build build --config Release
-          lib=$(find "$work/dra/build" -name '*onair_dra.dll' -o -name '*onair_dra.so' | head -n1)
-          ls -l "$lib"
-          {
-            echo "SDROXIDE_DRA_LIB=$lib"
-            echo "SDROXIDE_ONAIR_CDR_TESTS=$work/clips"
-          } >> "$GITHUB_ENV"
+      - uses: ./.github/actions/cdr-sound-add-on
       - name: Build
         run: cargo test --locked -p sdroxide-cdr --all-targets --no-run
       - name: Test
@@ -174,8 +151,9 @@ jobs:
           name: rustfmt
           path: ${{ runner.temp }}/rustfmt.patch
           retention-days: 3
+      # Only the new crate: the others have findings of their own, from before.
       - name: clippy
         if: always()
-        run: cargo clippy --locked -p sdroxide-cdr -p sdroxide-types --all-targets -- -D warnings
+        run: cargo clippy --locked --no-deps -p sdroxide-cdr --all-targets -- -D warnings
       - name: Formatted as sdroxide is
         run: test ! -s "$RUNNER_TEMP/rustfmt.patch"

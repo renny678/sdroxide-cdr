@@ -39,13 +39,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = args.next().ok_or("usage: cdr_iq <file.iq> [fm] [<sound.dra> <bytes per frame>]")?;
     let mut config = Config::default();
     if args.next_if_eq("fm").is_some() {
-        config = Config {
-            tm: 1,
-            sm: 9,
-            msd: CdrModulation::Qam16,
-            rate: CdrCodeRate::Half,
-            ..config
-        };
+        config =
+            Config { tm: 1, sm: 9, msd: CdrModulation::Qam16, rate: CdrCodeRate::Half, ..config };
     }
     if let Some(file) = args.next() {
         let bytes: usize = args.next().ok_or("how many bytes does a frame take?")?.parse()?;

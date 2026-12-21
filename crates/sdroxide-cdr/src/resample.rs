@@ -52,8 +52,8 @@ struct Filter {
 impl Resampler {
     /// From `in_rate` to `out_rate`, both in samples per second.
     pub fn new(in_rate: f64, out_rate: f64) -> Self {
-        let filter = ((in_rate - out_rate).abs() > 1e-6 * out_rate)
-            .then(|| Filter::new(in_rate / out_rate));
+        let filter =
+            ((in_rate - out_rate).abs() > 1e-6 * out_rate).then(|| Filter::new(in_rate / out_rate));
         // Silence ahead of the first sample, so that the first output falls on
         // the first input.
         let lead = filter.as_ref().map_or(0, |f| f.half + 2);
@@ -119,8 +119,11 @@ impl Filter {
             for (k, t) in row.iter_mut().enumerate() {
                 let x = k as f64 - (half - 1) as f64 - tau;
                 let u = x / half as f64;
-                let window =
-                    if u.abs() < 1.0 { bessel_i0(BETA * (1.0 - u * u).sqrt()) * scale } else { 0.0 };
+                let window = if u.abs() < 1.0 {
+                    bessel_i0(BETA * (1.0 - u * u).sqrt()) * scale
+                } else {
+                    0.0
+                };
                 let angle = std::f64::consts::TAU * cutoff * x;
                 let sinc = if x == 0.0 { 1.0 } else { angle.sin() / angle };
                 *t = 2.0 * cutoff * sinc * window;

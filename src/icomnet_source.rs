@@ -1065,7 +1065,9 @@ impl IqSource for IcomNetSource {
             Mode::HdRadio => {
                 Some("Icom LAN provides only AF or a 12 kHz IF; HD Radio requires wideband I/Q")
             }
-            Mode::Cdr => Some("Icom LAN provides only AF or a 12 kHz IF; CDR requires wideband I/Q"),
+            Mode::Cdr => {
+                Some("Icom LAN provides only AF or a 12 kHz IF; CDR requires wideband I/Q")
+            }
             _ => None,
         }
     }

@@ -12251,7 +12251,8 @@ mod tests {
     #[test]
     fn cdr_is_offered_beside_spec() {
         let broadcast = MODE_TABS.iter().find(|(tab, _)| *tab == ModeTab::Broadcast).unwrap().1;
-        let modes: Vec<Mode> = broadcast.iter().flat_map(|(_, modes)| modes.iter().copied()).collect();
+        let modes: Vec<Mode> =
+            broadcast.iter().flat_map(|(_, modes)| modes.iter().copied()).collect();
         assert_eq!(modes, [Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec, Mode::Cdr]);
 
         let mut state = RadioState::default();

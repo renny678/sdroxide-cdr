@@ -347,7 +347,7 @@ mod tests {
                 })
                 .collect();
             let mut bands = Bands::new();
-            for (n, block) in tone.chunks_exact(HOP).enumerate() {
+            for (n, block) in tone.as_chunks::<HOP>().0.iter().enumerate() {
                 let (inner, outer) = bands.split(block);
                 if n < 2 {
                     continue;

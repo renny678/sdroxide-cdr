@@ -188,8 +188,7 @@ impl Layout {
             block.clear();
             for row in 0..4 * rows {
                 let (q, a) = (row / rows, tp.sdis_rows + row % rows);
-                let band =
-                    (j as i64 - (row * (ni - 1)) as i64).rem_euclid(ni as i64) as usize * nv;
+                let band = (j as i64 - (row * (ni - 1)) as i64).rem_euclid(ni as i64) as usize * nv;
                 block.extend(
                     (band..band + nv)
                         .map(|c| q * per_sub + a * cols + c)

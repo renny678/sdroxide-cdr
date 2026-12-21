@@ -43,8 +43,7 @@ pub fn broadcast(bytes: &[u8]) -> Option<String> {
     let readable = |c: char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
     // The private use area is where a decoder puts what has no character.
     let assigned = |c: char| !('\u{E000}'..='\u{F8FF}').contains(&c);
-    (!text.is_empty() && text.chars().all(|c| readable(c) && assigned(c)))
-        .then(|| text.to_string())
+    (!text.is_empty() && text.chars().all(|c| readable(c) && assigned(c))).then(|| text.to_string())
 }
 
 /// `bytes` in `encoding`, or `None` if they are not valid in it.

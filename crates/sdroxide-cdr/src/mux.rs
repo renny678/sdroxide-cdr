@@ -333,8 +333,7 @@ impl SubFrame {
         }
         let mut out = SubFrame { len: bytes.len(), has_audio, has_data, ..SubFrame::default() };
         for _ in 0..streams {
-            let stream =
-                if has_ext { AudioStream::parse(&mut r)? } else { AudioStream::default() };
+            let stream = if has_ext { AudioStream::parse(&mut r)? } else { AudioStream::default() };
             out.streams.push(stream);
         }
         let audio_at = header + 4;

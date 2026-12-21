@@ -1625,10 +1625,8 @@ impl Mode {
     /// away to a dead band in the waterfall and the spectrum. The same argument
     /// covers the receive-only image lanes: their content is tone, not voice.
     pub fn auto_notch_applies(self) -> bool {
-        if matches!(
-            self,
-            Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio | Mode::Cdr
-        ) {
+        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio | Mode::Cdr)
+        {
             return false;
         }
         if self.is_image() || self.is_wefax() || self.is_hell() || self.is_rf_paint() {

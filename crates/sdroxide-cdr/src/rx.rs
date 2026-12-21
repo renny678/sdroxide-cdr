@@ -30,9 +30,7 @@ use crate::layout::{Elem, Layout};
 use crate::ldpc::{self, Ldpc};
 use crate::mux::{AudioUnit, ControlFrame, DATA_BROADCAST, ServiceFrame, Smct, SmctEntry};
 use crate::params::{FS, LOGICAL_FRAME_S, SI_BITS, SI_CODED, SUBFRAME_LEN, TxParams};
-use crate::phy::{
-    SysInfo, conv_decode, demap, interleaver, pack, physical_to_logical, scramble,
-};
+use crate::phy::{SysInfo, conv_decode, demap, interleaver, pack, physical_to_logical, scramble};
 use crate::resample::Resampler;
 use crate::search::{
     AutoCorr, Bands, Candidate, DELAY, HOP, LAGS, SyncFit, Transforms, bin, sync_fit, timing, widen,
@@ -458,12 +456,11 @@ impl Receiver {
             self.run_search(events);
         }
         while let Some(mut lock) = self.lock.take() {
-            let at = lock.beacon.round() as i64;
-            if self.samples.end() < at + SUBFRAME + MARGIN {
+            if self.samples.end() < lock.beacon.round() as i64 + SUBFRAME + MARGIN {
                 self.lock = Some(lock);
                 break;
             }
-            if at < self.samples.first {
+            if read_from(lock.layout, lock.beacon) < self.samples.first {
                 // Only after a stall: take the next beacon there is.
                 lock.beacon += SUBFRAME as f64;
                 lock.subs += 1;
@@ -598,14 +595,7 @@ impl Receiver {
         if pilots < enough {
             return None;
         }
-        Some(Acquired {
-            layout,
-            first_symbol,
-            offset_hz,
-            pilots,
-            metric: fit.metric,
-            end: c.end,
-        })
+        Some(Acquired { layout, first_symbol, offset_hz, pilots, metric: fit.metric, end: c.end })
     }
 
     /// The two copies of a sync signal of `nb` samples, transformed, the first
@@ -655,7 +645,7 @@ impl Receiver {
     fn lock_onto(&mut self, a: &Acquired, events: &mut Vec<Event>) {
         let (tm, sm) = (a.layout.tp.tm, a.layout.spec.index);
         let mut beacon = a.first_symbol - a.layout.tp.tb as f64;
-        while beacon < self.samples.first as f64 {
+        while read_from(a.layout, beacon) < self.samples.first {
             beacon += SUBFRAME as f64;
         }
         info!(
@@ -736,9 +726,9 @@ impl Receiver {
         let snr = snr_db(l, &cells);
         lock.snr_db = if lock.subs == 0 { snr } else { 0.8 * lock.snr_db + 0.2 * snr };
 
-        let si = self.system_information(l, &cells).filter(|si| {
-            si.spectrum == l.spec.index && (1..=3).contains(&si.alloc)
-        });
+        let si = self
+            .system_information(l, &cells)
+            .filter(|si| si.spectrum == l.spec.index && (1..=3).contains(&si.alloc));
         match si {
             Some(si) => {
                 self.telemetry.si_ok += 1;
@@ -779,7 +769,7 @@ impl Receiver {
         let l = lock.layout;
         let nb = l.tp.nb;
         let nominal = lock.beacon.round();
-        let window = nominal as i64 + (l.tp.tbcp / 2) as i64;
+        let window = read_from(l, nominal);
         let copies = self.transform_sync(window, lock.offset_hz, nb);
         let fit = sync_fit(&copies, l, 0);
         if fit.metric <= 0.12 {
@@ -899,7 +889,8 @@ impl Receiver {
                 sent[at + 1] += soft[1];
             }
         }
-        let bits: [u8; SI_BITS] = conv_decode(&deinterleave(&sent, &self.si_order)).try_into().ok()?;
+        let bits: [u8; SI_BITS] =
+            conv_decode(&deinterleave(&sent, &self.si_order)).try_into().ok()?;
         SysInfo::from_bits(&bits)
     }
 
@@ -910,14 +901,12 @@ impl Receiver {
         let (p, q) = physical_to_logical(si.alloc, frame, sub);
         let super_frame = lock.subs - (4 * frame + sub) as i64;
         self.store[p][q] = Some(SubData { super_frame, si, cells });
-        let whole = self.store[p]
-            .iter()
-            .all(|s| s.as_ref().is_some_and(|s| s.super_frame == super_frame));
+        let whole =
+            self.store[p].iter().all(|s| s.as_ref().is_some_and(|s| s.super_frame == super_frame));
         if !whole {
             return;
         }
-        let subs: Vec<SubData> =
-            std::mem::take(&mut self.store[p]).into_iter().flatten().collect();
+        let subs: Vec<SubData> = std::mem::take(&mut self.store[p]).into_iter().flatten().collect();
         self.decode_logical(lock, &subs, events);
     }
 
@@ -964,7 +953,7 @@ impl Receiver {
         let words = l.code_words(modulation);
         let mut bits = Vec::with_capacity(words * code.k());
         let mut bad = 0;
-        for word in sent.chunks_exact(ldpc::BITS) {
+        for word in sent.as_chunks::<{ ldpc::BITS }>().0 {
             if !code.decode(word, &mut self.ldpc, &mut bits).ok {
                 bad += 1;
             }
@@ -1082,6 +1071,13 @@ impl Receiver {
             }
         }
     }
+}
+
+/// Number of the first sample read of the sub-frame starting at `beacon`. It is
+/// half way into the beacon's cyclic prefix, so the beacon of a signal that has
+/// only just begun may start a little before the samples do.
+fn read_from(l: &Layout, beacon: f64) -> i64 {
+    beacon.round() as i64 + (l.tp.tbcp / 2) as i64
 }
 
 /// How far inside its cyclic prefix a symbol is taken, in samples, so that an

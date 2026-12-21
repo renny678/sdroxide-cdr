@@ -367,7 +367,12 @@ mod tests {
     /// Run `seconds` of playback in 10 ms blocks, handing over a lump of
     /// `at_once` logical frames at every one of `arrivals` (in blocks). Returns
     /// what was played.
-    fn run(playback: &mut Playback, seconds: usize, at_once: usize, arrivals: &[usize]) -> Vec<f32> {
+    fn run(
+        playback: &mut Playback,
+        seconds: usize,
+        at_once: usize,
+        arrivals: &[usize],
+    ) -> Vec<f32> {
         let (mut sum, mut difference) = (Vec::new(), Vec::new());
         for block in 0..seconds * 100 {
             if arrivals.contains(&block) {

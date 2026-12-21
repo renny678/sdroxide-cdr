@@ -1,0 +1,52 @@
+name: OnAir's DRA+ add-on
+description: >-
+  Builds onair_dra, the DRA+ decoder the CDR mode loads at run time, from the
+  source and with the script OnAir names for it (its tools/addons/dra), and
+  fetches the coded sound of a real station that OnAir tests it with. Where they
+  are is in SDROXIDE_DRA_LIB and SDROXIDE_ONAIR_CDR_TESTS afterwards, which is
+  where the tests of sdroxide-cdr look.
+
+# Neither is in this repository. The decoder is published by maliwen2015 under
+# the MIT licence, in a patch to FFmpeg. Whether the codec is patented, and where
+# that source first came from, is not known (OnAir's docs/CODECS.md).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # v5.3, the release the CDR mode is ported from.
+        ONAIR: 49a9757ea546ac78afb5009b534b28e4b4bb592b
+        # Of 2026-08-14.
+        DECODER: eb94ceb887b47b6ecfbda9da43273dd65246df1e
+      run: |
+        work=$RUNNER_TEMP/onair
+        lib=libonair_dra.so
+        if [ "$RUNNER_OS" = Windows ]; then
+          work=$(cygpath -m "$work")
+          lib=onair_dra.dll
+        fi
+        mkdir -p "$work/clips"
+        cd "$work"
+        onair=https://raw.githubusercontent.com/adswill/OnAir-SDR/$ONAIR
+        decoder=https://raw.githubusercontent.com/maliwen2015/ffmpeg_cavs_dra/$DECODER
+        for f in cdr_dra_clip.h cdr_dra_ext_units.h; do
+          curl -sSfL "$onair/tests/cdr/$f" -o "clips/$f"
+        done
+        curl -sSfL "$onair/tools/addons/dra/extract_dra.py" -o extract_dra.py
+        curl -sSfL "$decoder/ffmpeg-7.1.2_cavs_dra.patch" -o dra.patch
+        curl -sSfL "$decoder/LICENSE" -o LICENSE
+        sha256sum -c - <<'END'
+        226761454306e28cdc00ff98677e24d75adc94ae9ce2c4e9049d118898c32faf  extract_dra.py
+        1d1cac53cc2d19af39de854db186985fb653e820b0d071844a1e529550c08e40  dra.patch
+        END
+        # The source has Chinese comments, which Python on Windows would not write
+        # in the code page it defaults to.
+        export PYTHONUTF8=1
+        python3 extract_dra.py dra.patch src || python extract_dra.py dra.patch src
+        gcc --version | head -n1
+        gcc -O2 -w -s -shared -fPIC -static-libgcc -o "$lib" src/dradec.c -lm
+        ls -l "$lib"
+        {
+          echo "SDROXIDE_DRA_LIB=$work/$lib"
+          echo "SDROXIDE_ONAIR_CDR_TESTS=$work/clips"
+        } >> "$GITHUB_ENV"

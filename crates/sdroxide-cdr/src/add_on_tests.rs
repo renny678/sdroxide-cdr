@@ -116,7 +116,7 @@ fn extension_bytes_cost_no_sound() {
 fn a_station_is_heard_as_it_was_sent() {
     const RATE: f64 = 1e6;
     let Some(clip) = sound("cdr_dra_clip.h") else { return };
-    let units: Vec<Vec<u8>> = clip.chunks_exact(UNIT).map(<[u8]>::to_vec).collect();
+    let units: Vec<Vec<u8>> = clip.as_chunks::<UNIT>().0.iter().map(|u| u.to_vec()).collect();
     assert!(units.iter().all(|u| frame_len(u).is_some()));
     let sent = Sound { units: units.clone(), per_frame: 15, sample_rate_code: 4 };
     let config = Config { sound: Some(sent), ..Config::default() };

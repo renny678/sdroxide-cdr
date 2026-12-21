@@ -351,7 +351,7 @@ pub fn conv_decode(llr: &[f32]) -> Vec<u8> {
     let mut metric = [-1e30f32; 64];
     metric[0] = 0.0;
     let mut choice = Vec::with_capacity(steps);
-    for l in llr.chunks_exact(4) {
+    for l in llr.as_chunks::<4>().0 {
         // The first and the fourth output are the same bit sent twice.
         let soft = [l[0] + l[3], l[1], l[2]];
         let branch: [f32; 8] = std::array::from_fn(|o| {

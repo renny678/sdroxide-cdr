@@ -1,0 +1,65 @@
+name: CDR sound add-on
+
+# onair_dra.dll, without which the CDR mode is silent, for someone who has no
+# compiler. By hand, tested before it is handed over, and gone after a week: it
+# is no part of sdroxide, and this repository has neither it nor its source.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # As in release.yml, like everything below that is pinned.
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  dll:
+    name: onair_dra.dll
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Cargo reads every member's manifest before it builds one of them, and
+      # sdroxide-hfdl's names the vendor/xng submodule.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      # The compiler sdroxide.exe is made with, and its target for the tests.
+      - uses: ./.github/actions/setup-windows-build
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cdr-sound-add-on
+          cache-on-failure: true
+      - uses: ./.github/actions/cdr-sound-add-on
+      - name: Needs nothing beside it
+        run: |
+          objdump -p "$SDROXIDE_DRA_LIB" | grep -E "DLL Name:|DRADec"
+          if objdump -p "$SDROXIDE_DRA_LIB" | grep "DLL Name:" | grep -viE "kernel32|msvcrt|api-ms-win-crt"; then
+            echo "::error::onair_dra.dll needs a DLL that Windows does not have"
+            exit 1
+          fi
+      - name: Test
+        run: cargo test --locked -p sdroxide-cdr --no-fail-fast -- --show-output
+      - name: Package
+        run: |
+          mkdir -p stage/onair_dra
+          cp "$SDROXIDE_DRA_LIB" stage/onair_dra/
+          cp "$(dirname "$SDROXIDE_DRA_LIB")/LICENSE" stage/onair_dra/LICENSE-ffmpeg_cavs_dra.txt
+          sed -e "s|@RUN@|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID|" \
+              -e "s|@SHA256@|$(sha256sum "$SDROXIDE_DRA_LIB" | cut -d' ' -f1)|" \
+              packaging/windows/README-cdr-sound.txt | sed 's/$/\r/' > stage/onair_dra/README.txt
+          cat stage/onair_dra/README.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onair_dra-windows-x86_64
+          path: stage
+          if-no-files-found: error
+          retention-days: 7

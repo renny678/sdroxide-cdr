@@ -142,9 +142,7 @@ pub use biquad::BiquadCoeffs;
 pub use broadcast::{BroadcastStation, BroadcastStations};
 pub use callsign::{CallsignInfo, LoginTarget, LoginTestResult, UploadResult, UploadTarget};
 pub use caps::{DeviceCaps, DeviceSetting, Direction, GainElement, GainUnit, SettingKind};
-pub use cdr::{
-    CDR_ATTRIBUTION, CdrCodeRate, CdrModulation, CdrService, CdrSound, CdrStatus,
-};
+pub use cdr::{CDR_ATTRIBUTION, CdrCodeRate, CdrModulation, CdrService, CdrSound, CdrStatus};
 pub use chirp::{chirp_csv_to_memories, memories_to_chirp_csv};
 pub use command::Command;
 pub use contacts::FsqContact;

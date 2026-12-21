@@ -188,8 +188,7 @@ fn signal(ui: &mut egui::Ui, d: &CdrStatus) {
         ui.label(value(format!("{:+.0} Hz", d.freq_offset_hz)))
             .on_hover_text(tr!("cdr-offset", "hint"));
         ui.label(dim(tr!("cdr-clock")));
-        ui.label(value(format!("{:+.1} ppm", d.clock_ppm)))
-            .on_hover_text(tr!("cdr-clock", "hint"));
+        ui.label(value(format!("{:+.1} ppm", d.clock_ppm))).on_hover_text(tr!("cdr-clock", "hint"));
         ui.end_row();
 
         if let (Some(modulation), Some(code_rate)) = (d.modulation, d.code_rate) {
