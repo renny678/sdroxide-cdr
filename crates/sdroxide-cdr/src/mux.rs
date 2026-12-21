@@ -16,6 +16,8 @@
 //! programme guide (table 0x03, where the names of the programmes would be) and
 //! the meaning of the audio algorithm codes.
 
+use std::ops::Range;
+
 use crate::phy::{crc8, crc32};
 
 /// Id of the service multiplex configuration table.
@@ -242,6 +244,9 @@ pub struct AudioUnit {
     pub stream: u8,
     /// The bytes.
     pub data: Vec<u8>,
+    /// Some of them are wrong. The unit itself does not tell: the CRC of its
+    /// section covers the lengths and nothing else.
+    pub damaged: bool,
 }
 
 /// One piece of a data section.
@@ -266,7 +271,7 @@ pub struct SubFrame {
     pub streams: Vec<AudioStream>,
     /// Its audio, where the section's CRC was right.
     pub audio: Vec<AudioUnit>,
-    /// Its data, likewise.
+    /// Its data, likewise, without the units that are damaged.
     pub data: Vec<DataUnit>,
 }
 
@@ -280,8 +285,9 @@ pub struct ServiceFrame {
 }
 
 impl ServiceFrame {
-    /// Read a frame. `None` if its header failed the CRC.
-    pub fn parse(bytes: &[u8]) -> Option<ServiceFrame> {
+    /// Read a frame, of which the bytes `lost` are known to be wrong. `None` if
+    /// its header failed the CRC.
+    pub fn parse(bytes: &[u8], lost: &[Range<usize>]) -> Option<ServiceFrame> {
         let header = usize::from(*bytes.first()?);
         let mut r = Bits::new(checked(bytes, header)?);
         // Header length, version, emergency broadcast, reserved.
@@ -298,7 +304,7 @@ impl ServiceFrame {
                 subs.push(None);
                 break;
             };
-            subs.push(SubFrame::parse(sub));
+            subs.push(SubFrame::parse(sub, &counted_from(at, lost)));
             at += len;
         }
         Some(ServiceFrame { smf_id, subs })
@@ -306,9 +312,10 @@ impl ServiceFrame {
 }
 
 impl SubFrame {
-    /// Read a sub-frame. `None` if its header failed the CRC; a section that
-    /// failed its own is left empty.
-    pub fn parse(bytes: &[u8]) -> Option<SubFrame> {
+    /// Read a sub-frame, of which the bytes `lost` are known to be wrong. `None`
+    /// if its header failed the CRC; a section that failed its own is left
+    /// empty.
+    pub fn parse(bytes: &[u8], lost: &[Range<usize>]) -> Option<SubFrame> {
         let header = usize::from(*bytes.first()?);
         let mut r = Bits::new(checked(bytes, header)?);
         r.get(8)?;
@@ -338,11 +345,13 @@ impl SubFrame {
         }
         let audio_at = header + 4;
         if has_audio && let Some(section) = bytes.get(audio_at..audio_at + audio_len) {
-            out.audio = audio_section(section, segments).unwrap_or_default();
+            let lost = counted_from(audio_at, lost);
+            out.audio = audio_section(section, segments, &lost).unwrap_or_default();
         }
         let data_at = audio_at + audio_len;
         if has_data && let Some(section) = bytes.get(data_at..data_at + data_len) {
-            out.data = data_section(section, segments).unwrap_or_default();
+            let lost = counted_from(data_at, lost);
+            out.data = data_section(section, segments, &lost).unwrap_or_default();
         }
         Some(out)
     }
@@ -390,8 +399,19 @@ pub fn sample_rate_hz(code: u8) -> u32 {
     }
 }
 
+/// The places `lost`, counted from byte `start` on.
+fn counted_from(start: usize, lost: &[Range<usize>]) -> Vec<Range<usize>> {
+    let count = |at: usize| at.saturating_sub(start);
+    lost.iter().map(|l| count(l.start)..count(l.end)).collect()
+}
+
+/// Whether any of `lost` is in `part`.
+fn touches(lost: &[Range<usize>], part: &Range<usize>) -> bool {
+    lost.iter().any(|l| l.start < part.end && part.start < l.end)
+}
+
 /// The audio units of a section, or `None` if its header failed the CRC.
-fn audio_section(section: &[u8], segments: bool) -> Option<Vec<AudioUnit>> {
+fn audio_section(section: &[u8], segments: bool, lost: &[Range<usize>]) -> Option<Vec<AudioUnit>> {
     let units = usize::from(*section.first()?);
     let header = 1 + 5 * units;
     let mut r = Bits::new(checked(section, header)?);
@@ -403,16 +423,19 @@ fn audio_section(section: &[u8], segments: bool) -> Option<Vec<AudioUnit>> {
         let stream = r.get(3)? as u8;
         // Reserved, then the unit's time within the frame.
         r.get(5 + 16)?;
-        let Some(data) = section.get(at..at + len) else { break };
+        let place = at..at + len;
+        let damaged = touches(lost, &place);
+        let Some(data) = section.get(place) else { break };
         let data = if segments { data.to_vec() } else { unblock(data) };
-        out.push(AudioUnit { stream, data });
+        out.push(AudioUnit { stream, data, damaged });
         at += len;
     }
     Some(out)
 }
 
-/// The data units of a section, or `None` if its header failed the CRC.
-fn data_section(section: &[u8], segments: bool) -> Option<Vec<DataUnit>> {
+/// The data units of a section that are not damaged, or `None` if its header
+/// failed the CRC.
+fn data_section(section: &[u8], segments: bool, lost: &[Range<usize>]) -> Option<Vec<DataUnit>> {
     let units = usize::from(*section.first()?);
     let header = 1 + 3 * units;
     let mut r = Bits::new(checked(section, header)?);
@@ -422,9 +445,13 @@ fn data_section(section: &[u8], segments: bool) -> Option<Vec<DataUnit>> {
     for _ in 0..units {
         let kind = r.byte()?;
         let len = r.count(16)?;
-        let Some(data) = section.get(at..at + len) else { break };
-        let data = if segments { data.to_vec() } else { unblock(data) };
-        out.push(DataUnit { kind, data });
+        let place = at..at + len;
+        let damaged = touches(lost, &place);
+        let Some(data) = section.get(place) else { break };
+        if !damaged {
+            let data = if segments { data.to_vec() } else { unblock(data) };
+            out.push(DataUnit { kind, data });
+        }
         at += len;
     }
     Some(out)
@@ -531,8 +558,8 @@ mod tests {
                 language: *b"chi",
             }],
             audio: vec![
-                AudioUnit { stream: 0, data: vec![7; 100] },
-                AudioUnit { stream: 0, data: vec![9; 101] },
+                AudioUnit { data: vec![7; 100], ..AudioUnit::default() },
+                AudioUnit { data: vec![9; 101], ..AudioUnit::default() },
             ],
             data: vec![DataUnit { kind: DATA_BROADCAST, data: b"hi".to_vec() }],
         }
@@ -543,7 +570,7 @@ mod tests {
         let sub = sub_frame().bytes();
         let bytes = write::service_frame(3, &[sub.clone(), sub.clone()], 1000);
         assert_eq!(bytes.len(), 1000);
-        let frame = ServiceFrame::parse(&bytes).expect("the header");
+        let frame = ServiceFrame::parse(&bytes, &[]).expect("the header");
         assert_eq!((frame.smf_id, frame.subs.len()), (3, 2));
         for got in frame.subs {
             let got = got.expect("a sub-frame header");
@@ -561,14 +588,42 @@ mod tests {
         }
     }
 
+    /// Bytes known to be wrong mark the unit of sound they are in and no other,
+    /// and take away the unit of data they are in.
+    #[test]
+    fn lost_bytes_mark_what_they_are_in() {
+        let sub = sub_frame().bytes();
+        let bytes = write::service_frame(3, &[sub.clone(), sub], 1000);
+        let marks = |lost: Range<usize>| -> Vec<(Vec<bool>, usize)> {
+            let frame = ServiceFrame::parse(&bytes, &[lost]).expect("the header");
+            let subs = frame.subs.into_iter().flatten();
+            subs.map(|s| (s.audio.iter().map(|u| u.damaged).collect(), s.data.len())).collect()
+        };
+        // In the second of the two sub-frames.
+        let place = |what: &[u8]| {
+            let at = bytes.windows(what.len()).rposition(|w| w == what).expect("it is there");
+            at..at + what.len()
+        };
+        let (sound, text) = (place(&[9; 101]), place(b"hi"));
+        let untouched = (vec![false, false], 1);
+        let marked = |first, second, texts| [untouched.clone(), (vec![first, second], texts)];
+        assert_eq!(marks(0..0), marked(false, false, 1));
+        assert_eq!(marks(sound.start..sound.start + 1), marked(false, true, 1));
+        assert_eq!(marks(sound.end - 1..sound.end), marked(false, true, 1));
+        assert_eq!(marks(sound.start - 1..sound.start), marked(true, false, 1));
+        assert_eq!(marks(sound.end..text.start), marked(false, false, 1));
+        assert_eq!(marks(text.end - 1..1000), marked(false, false, 0));
+        assert_eq!(marks(0..1000), [(vec![true, true], 0), (vec![true, true], 0)]);
+    }
+
     /// Whatever a damaged signal makes of the lengths, reading it ends without
     /// a panic: every byte of a frame changed in turn, and every shorter piece.
     #[test]
     fn no_damage_makes_the_parsers_panic() {
         let parse_all = |bytes: &[u8]| {
             let _ = ControlFrame::parse(bytes);
-            let _ = ServiceFrame::parse(bytes);
-            let _ = SubFrame::parse(bytes);
+            let _ = ServiceFrame::parse(bytes, &[]);
+            let _ = SubFrame::parse(bytes, &[]);
         };
         let (_, _, control) = control_frame();
         let sub = sub_frame().bytes();

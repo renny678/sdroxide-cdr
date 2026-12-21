@@ -14,7 +14,7 @@ use std::f64::consts::TAU;
 
 use num_complex::Complex32;
 use sdroxide_cdr::rx::{Event, Receiver, Telemetry};
-use sdroxide_cdr::testsig::{Rng, SERVICES, impair};
+use sdroxide_cdr::testsig::{Config, Rng, SERVICES, Sound, Source, impair};
 
 use crate::{RATE, hybrid, signal};
 
@@ -85,6 +85,8 @@ fn samples_lost_again_and_again() {
     let played = play(&iq);
     played.assert_between(13.0, 19.5, 6, 90);
     played.assert_between(3.0, 19.5, 14, 200);
+    let ppm = played.telemetry.clock_ppm;
+    assert!(ppm.abs() < 3.0, "the clock is right, not {ppm} ppm off");
 }
 
 /// More than half a beacon, which repeats itself, so the pilots have to say how
@@ -156,6 +158,47 @@ fn an_fm_station_that_switches_cdr_on() {
         .collect();
     iq.extend(signal(hybrid(), 14.0, RATE));
     play(&iq).assert_between(ALONE_S + 7.0, ALONE_S + 13.5, 6, 80);
+}
+
+/// A signal held where its code words only just decode, or do not. What sound a
+/// receiver hands over is what was sent, or marked as damaged.
+#[test]
+fn damaged_sound_is_marked() {
+    const RATE: f64 = 1e6;
+    const PER_FRAME: usize = 15;
+    let mut rng = Rng::new(21);
+    let mut unit = || -> Vec<u8> { (0..340).map(|_| rng.byte()).collect() };
+    let units: Vec<Vec<u8>> = (0..4 * PER_FRAME).map(|_| unit()).collect();
+    let sound = Sound { units: units.clone(), per_frame: PER_FRAME, sample_rate_code: 4 };
+    let config = Config { sound: Some(sound), ..Config::default() };
+    let mut station = Source::new(config, RATE, 100.0, 0.0).expect("a mode of the standard");
+    let mut receiver = Receiver::new(RATE);
+    let mut events = Vec::new();
+    let (mut intact, mut marked, mut wrong) = (0, 0, 0);
+    let mut snr_db = 7.5;
+    for _ in 0..120 {
+        let mut iq = station.take(0.2);
+        // In the 100 kHz the signal has.
+        let noise = impair::power(&iq) * RATE / 100e3 / 10f64.powf(snr_db / 10.0);
+        let sigma = (noise / 2.0).sqrt() as f32;
+        iq.iter_mut().for_each(|z| *z += sigma * Complex32::new(rng.gauss(), rng.gauss()));
+        receiver.feed(&iq, &mut events);
+        let t = receiver.telemetry();
+        snr_db += if t.words > 0 && t.words_bad * 3 <= t.words { -0.05 } else { 0.1 };
+        for event in events.drain(..) {
+            let Event::Audio { units: arrived, .. } = event else { continue };
+            for (i, unit) in arrived.iter().enumerate() {
+                // The station sends the same four frames over and over.
+                let right = units.iter().skip(i).step_by(PER_FRAME).any(|sent| *sent == unit.data);
+                assert!(right || unit.damaged, "unit {i} is wrong, and nothing says so");
+                intact += usize::from(!unit.damaged);
+                marked += usize::from(unit.damaged);
+                wrong += usize::from(!right);
+            }
+        }
+    }
+    println!("{intact} units intact, {marked} marked, {wrong} of these wrong; {snr_db:.1} dB");
+    assert!(intact > 100 && wrong > 0, "{intact} intact, {wrong} wrong");
 }
 
 #[test]

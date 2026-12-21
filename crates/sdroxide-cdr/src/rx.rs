@@ -83,7 +83,8 @@ pub enum Event {
     Audio {
         /// The service.
         service: u16,
-        /// Its coded frames, in order.
+        /// Its coded frames, in order. The damaged ones are marked, and still
+        /// there to keep time.
         units: Vec<AudioUnit>,
     },
     /// A logical frame that should have held sound of the wanted service was
@@ -791,6 +792,8 @@ impl Receiver {
             lock.step_seen = 0;
         } else if fit.metric > 0.5 {
             error = self.follow_step(lock, nominal, raw);
+            // Samples that were lost say nothing of the clock.
+            lock.beacon_at_lock += error;
         } else {
             lock.step_seen = 0;
         }
@@ -951,13 +954,16 @@ impl Receiver {
         }
         let code = Ldpc::get(rate);
         let words = l.code_words(modulation);
+        let bytes = code.k() / 8;
         let mut bits = Vec::with_capacity(words * code.k());
-        let mut bad = 0;
-        for word in sent.as_chunks::<{ ldpc::BITS }>().0 {
+        // The bytes of the service frame that are in a word that did not decode.
+        let mut lost = Vec::new();
+        for (i, word) in sent.as_chunks::<{ ldpc::BITS }>().0.iter().enumerate() {
             if !code.decode(word, &mut self.ldpc, &mut bits).ok {
-                bad += 1;
+                lost.push(i * bytes..(i + 1) * bytes);
             }
         }
+        let bad = lost.len() as u32;
         let good = words as u32 - bad;
         if good > 0 {
             lock.bad_si = lock.bad_si.saturating_sub(1);
@@ -973,7 +979,7 @@ impl Receiver {
         t.words_bad_total += u64::from(bad);
 
         scramble(&mut bits);
-        match ServiceFrame::parse(&pack(&bits)) {
+        match ServiceFrame::parse(&pack(&bits), &lost) {
             Some(frame) => {
                 self.telemetry.mux_ok += 1;
                 self.apply_service_frame(frame, events);

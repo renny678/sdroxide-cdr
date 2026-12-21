@@ -36,6 +36,9 @@ CDR 的声音用 DRA+ 编码。这种编码是否受专利保护并不清楚，�
 怎样编译它，见 OnAir 的说明：
 https://github.com/adswill/OnAir-SDR/blob/main/docs/CODECS.md
 
+这个解码器只解码 DRA+ 的基本部分，不解码管高音和立体声的扩展部分。32 kbps 左右的
+节目因此是单声道，高音只到 6 kHz 左右，听起来有点闷，这是正常的。
+
 
 许可
 ----
@@ -53,7 +56,9 @@ This is sdroxide 1.8.1 with reception of CDR (China Digital Radio) added. It is
 not an official release: please do not report problems with CDR to the authors of
 sdroxide or OnAir. Pick CDR on the Broadcast tab of the mode menu, right of SPEC.
 Its sound needs the DRA+ add-on onair_dra.dll beside sdroxide.exe, which is not
-included; see docs/CODECS.md of OnAir SDR. The source is at the address on top.
+included; see docs/CODECS.md of OnAir SDR. The add-on decodes the base layer only:
+programmes of about 32 kbit/s are mono and end at about 6 kHz. The source is at the
+address on top.
 
 It shares its settings with the official program, which does not know the CDR mode:
 opened after CDR was used, that one sets the files that mention it aside as .bak

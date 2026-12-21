@@ -295,7 +295,10 @@ impl Transmitter {
                     channels_code,
                     language: *b"chi",
                 }],
-                audio: units.into_iter().map(|data| AudioUnit { stream: 0, data }).collect(),
+                audio: units
+                    .into_iter()
+                    .map(|data| AudioUnit { data, ..AudioUnit::default() })
+                    .collect(),
                 data: Vec::new(),
             };
         let mut subs = vec![

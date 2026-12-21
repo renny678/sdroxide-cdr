@@ -57,6 +57,11 @@ pub(crate) struct Player {
     units_without_sound: u32,
     /// Up to 48 kHz, and the rate it is for.
     resampler: Option<(u32, Resampler)>,
+    /// How many samples the last unit with sound gave, and the last one of them.
+    unit_len: usize,
+    last: Complex32,
+    /// Silence stood in for the unit before this one.
+    gap: bool,
     /// How far it gets.
     pub sound: CdrSound,
     /// The station codes its sound in stereo.
@@ -76,6 +81,9 @@ impl Player {
             look_at: None,
             units_without_sound: 0,
             resampler: None,
+            unit_len: 0,
+            last: Complex32::default(),
+            gap: false,
             sound: CdrSound::Waiting,
             stereo: false,
         };
@@ -109,6 +117,7 @@ impl Player {
         self.decoder = None;
         self.look_at = None;
         self.resampler = None;
+        self.gap = false;
         self.stereo = false;
         self.look();
     }
@@ -121,17 +130,36 @@ impl Player {
             return;
         }
         let before = out.len();
+        let mut silence = 0;
         // A service with more than one stream sends the same programme in
         // another language or layout: only one of them is the programme.
         let first = units.iter().map(|u| u.stream).min();
-        for unit in units.iter().filter(|u| Some(u.stream) == first && !u.data.is_empty()) {
-            self.play_unit(&unit.data, out);
+        for unit in units.iter().filter(|u| Some(u.stream) == first) {
+            if unit.damaged {
+                silence += self.skip_unit(out);
+            } else if !unit.data.is_empty() {
+                self.play_unit(&unit.data, out);
+            }
         }
-        if out.len() > before {
+        if out.len() > before + silence {
             self.sound = CdrSound::Playing;
         } else if self.units_without_sound > STUCK_AFTER_UNITS / 4 {
             self.sound = CdrSound::Waiting;
         }
+    }
+
+    /// Silence in place of a unit that is damaged, and how much of it. The
+    /// decoder does not notice damage, and what it makes of it can be a bang at
+    /// full volume.
+    fn skip_unit(&mut self, out: &mut Vec<Complex32>) -> usize {
+        // Before there was any sound there is no time to keep.
+        let Some((_, resampler)) = &mut self.resampler else { return 0 };
+        self.gap = true;
+        let last = std::mem::take(&mut self.last);
+        let silence: Vec<Complex32> = (0..self.unit_len).map(|i| last * fade(i)).collect();
+        let before = out.len();
+        resampler.process(&silence, out);
+        out.len() - before
     }
 
     fn play_unit(&mut self, unit: &[u8], out: &mut Vec<Complex32>) {
@@ -163,6 +191,7 @@ impl Player {
             return;
         }
         self.units_without_sound = 0;
+        self.unit_len = decoded.iter().map(|frame| frame.pcm.len()).sum();
         for frame in decoded {
             let resampler = match &mut self.resampler {
                 Some((rate, r)) if *rate == frame.sample_rate => r,
@@ -174,11 +203,21 @@ impl Player {
             };
             self.stereo = frame.stereo;
             let scale = |v: i16| f32::from(v) / 32_768.0;
-            let pcm: Vec<Complex32> =
+            let mut pcm: Vec<Complex32> =
                 frame.pcm.iter().map(|&[l, r]| Complex32::new(scale(l), scale(r))).collect();
+            if std::mem::take(&mut self.gap) {
+                pcm.iter_mut().enumerate().for_each(|(i, z)| *z *= 1.0 - fade(i));
+            }
+            self.last = pcm.last().copied().unwrap_or_default();
             resampler.process(&pcm, out);
         }
     }
+}
+
+/// What is left of the sound `i` samples after it began to fade: nothing within
+/// a few milliseconds, and still too slow to click.
+fn fade(i: usize) -> f32 {
+    (i as f32 / -32.0).exp()
 }
 
 /// The sound of one logical frame, in frames of the output.
@@ -272,7 +311,7 @@ mod tests {
     use crate::dra::fake;
 
     fn unit(stream: u8, data: Vec<u8>) -> AudioUnit {
-        AudioUnit { stream, data }
+        AudioUnit { stream, data, damaged: false }
     }
 
     fn good() -> Result<Api, Problem> {
@@ -342,6 +381,33 @@ mod tests {
             player.play(&[unit(0, fake::frame(20, 1))], &mut out);
         }
         assert_eq!((out.len(), &player.sound), (1024, &CdrSound::Waiting));
+    }
+
+    /// A damaged unit does not reach the decoder. What is heard for it is silence
+    /// of the same length, without a jump at either end.
+    #[test]
+    fn a_damaged_unit_is_silence() {
+        let good_unit = || unit(0, fake::frame(33, 100));
+        let bad_unit = || AudioUnit { damaged: true, ..unit(0, fake::frame(33, 255)) };
+        let mut player = Player::with(good);
+        let mut out = Vec::new();
+        player.play(&[bad_unit(), bad_unit()], &mut out);
+        assert!(out.is_empty(), "nothing has said how long a unit is");
+        assert_eq!(player.sound, CdrSound::Waiting);
+
+        player.play(&[good_unit(), bad_unit(), bad_unit(), good_unit()], &mut out);
+        assert_eq!(player.sound, CdrSound::Playing);
+        assert_eq!(out.len(), 4 * 1024);
+        let level = 10_000.0 / 32_768.0;
+        let is = |part: &[Complex32], level: f32| part.iter().all(|z| (z.re - level).abs() < 1e-5);
+        assert!(is(&out[..1024], level));
+        assert!(is(&out[1024 + 512..3 * 1024], 0.0));
+        assert!(is(&out[3 * 1024 + 512..], level));
+        assert!(out.windows(2).all(|w| (w[1] - w[0]).norm() < 0.04 * level));
+
+        // A unit of nothing but damage does not count as sound, nor against it.
+        player.play(&[bad_unit()], &mut out);
+        assert_eq!((out.len(), &player.sound), (5 * 1024, &CdrSound::Playing));
     }
 
     /// Without the add-on the units go nowhere, and the user is told which file

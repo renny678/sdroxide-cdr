@@ -50,7 +50,7 @@ fn play<'a>(units: impl IntoIterator<Item = &'a [u8]>) -> Vec<Complex32> {
     assert_eq!(player.sound, CdrSound::Waiting, "the add-on has to be there");
     let mut out = Vec::new();
     for unit in units {
-        player.play(&[AudioUnit { stream: 0, data: unit.to_vec() }], &mut out);
+        player.play(&[AudioUnit { data: unit.to_vec(), ..AudioUnit::default() }], &mut out);
     }
     out
 }
@@ -96,6 +96,44 @@ fn a_damaged_link_costs_no_more_than_it_damages() {
     assert!(lost >= clean / 3, "{lost} of {clean}");
     assert!(after_junk >= clean * 7 / 10, "{after_junk} of {clean}");
     assert!(short >= clean * 9 / 10, "{short} of {clean}");
+}
+
+/// The decoder takes damaged units for sound, and what it makes of them can be
+/// far louder than anything the station sent. Marked as damaged, they are never
+/// heard.
+#[test]
+fn damage_that_is_marked_is_never_loud() {
+    let Some(clip) = sound("cdr_dra_clip.h") else { return };
+    let units: Vec<AudioUnit> = clip
+        .as_chunks::<UNIT>()
+        .0
+        .iter()
+        .map(|u| AudioUnit { data: u.to_vec(), ..AudioUnit::default() })
+        .collect();
+    let peak = |units: &[AudioUnit]| -> f32 {
+        let mut out = Vec::new();
+        Player::new().play(units, &mut out);
+        out.iter().map(|z| z.re.abs().max(z.im.abs())).fold(0.0, f32::max)
+    };
+    let clean = peak(&units);
+    let mut rng = Rng::new(3);
+    let (mut unmarked, mut marked) = (0f32, 0f32);
+    for round in 0..60 {
+        // A code word that did not decode spoils a few units in a row.
+        let from = 5 + round % (units.len() - 10);
+        let mut spoilt = units.clone();
+        for unit in &mut spoilt[from..from + 5] {
+            for _ in 0..40 {
+                let at = usize::from(rng.byte()) * UNIT / 256;
+                unit.data[at] ^= 1 << (rng.byte() % 8);
+            }
+        }
+        unmarked = unmarked.max(peak(&spoilt));
+        spoilt[from..from + 5].iter_mut().for_each(|unit| unit.damaged = true);
+        marked = marked.max(peak(&spoilt));
+    }
+    eprintln!("peaks: clean {clean:.3}, damaged {unmarked:.3}, damaged and marked {marked:.3}");
+    assert!(marked < 1.5 * clean, "{marked} instead of {clean}");
 }
 
 /// Units with bytes after their frame, which hold the sync word now and then:

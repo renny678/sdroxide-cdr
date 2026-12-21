@@ -4288,6 +4288,11 @@ that needs it, not the one the client runs on. Whether DRA+ is covered by patent
 is not known to the people who wrote the decoder, which is why neither program
 includes it.
 
+That decoder reads the base layer of DRA+ and leaves out its extensions, which
+hold the treble and, at low bit rates, the stereo. A programme of about 32 kbit/s
+is therefore mono and ends at about 6 kHz, whatever format the window names; one
+of about 64 kbit/s is in stereo and reaches about 8 kHz.
+
 **Tuning.** Put the dial on the **middle of the channel**: on the carrier of the
 FM programme where there is one, and on the middle of the digital signal where
 there is none. The widest CDR signal reaches 250 kHz to either side, so **a
