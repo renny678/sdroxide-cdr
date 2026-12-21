@@ -99,10 +99,11 @@ impl CdrDemod {
     pub fn restart(&mut self) {
         self.frame_debt = 0.0;
         let Some(w) = self.worker.as_ref() else { return };
-        w.shared.listening().switch_to(None);
+        let mut listening = w.shared.listening();
+        listening.switch_to(None);
+        listening.restart = true;
         *w.shared.status() = CdrStatus::default();
         w.shared.status_dirty.store(true, Ordering::Relaxed);
-        w.restart();
     }
 
     /// Listen to another service of the multiplex, by its identifier. Sound of
@@ -113,20 +114,16 @@ impl CdrDemod {
     /// nothing rather than land somewhere else.
     pub fn select_service(&mut self, id: u16) {
         let Some(w) = self.worker.as_ref() else { return };
-        {
-            let mut status = w.shared.status();
-            if !status.services.iter().any(|s| s.id == id && s.audio) {
-                debug!(id, "ignored a CDR service the multiplex does not carry");
-                return;
-            }
-            if status.service == Some(id) {
-                return;
-            }
+        let mut listening = w.shared.listening();
+        let mut status = w.shared.status();
+        if !status.services.iter().any(|s| s.id == id && s.audio) {
+            debug!(id, "ignored a CDR service the multiplex does not carry");
+        } else if status.service != Some(id) {
             // Shown at once; the decoder thread will say the same.
             status.service = Some(id);
+            listening.switch_to(Some(id));
+            w.shared.status_dirty.store(true, Ordering::Relaxed);
         }
-        w.shared.listening().switch_to(Some(id));
-        w.shared.status_dirty.store(true, Ordering::Relaxed);
     }
 
     /// Channel samples handed to [`Demodulator::process`] that the decoder

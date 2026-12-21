@@ -38,7 +38,8 @@ const CHUNK: usize = 32_768;
 /// spinning.
 const IDLE: Duration = Duration::from_millis(2);
 
-/// What the receive chain and the decoder thread share.
+/// What the receive chain and the decoder thread share. Whoever needs both locks
+/// takes `listening` first.
 pub(crate) struct Shared {
     /// The sound, and which service it is of. One lock for both, so a change of
     /// service and the sound it clears cannot interleave with a lump of the old
@@ -47,7 +48,6 @@ pub(crate) struct Shared {
     status: Mutex<CdrStatus>,
     /// Set whenever `status` has moved and not yet been taken.
     pub status_dirty: AtomicBool,
-    restart: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -56,9 +56,11 @@ pub(crate) struct Shared {
 pub(crate) struct Listening {
     /// The service picked, or `None` for the first one there is.
     pub picked: Option<u16>,
-    /// Counts up with every change of station or service: sound decoded before
-    /// one must not be queued after it.
+    /// Counts up with every change of station or service: what was decoded
+    /// before one must be neither heard nor shown after it.
     pub change: u64,
+    /// The station is another one. The decoder has yet to start over.
+    pub restart: bool,
     pub playback: Playback,
     pub stereo: bool,
 }
@@ -79,7 +81,6 @@ impl Shared {
             listening: Mutex::default(),
             status: Mutex::default(),
             status_dirty: AtomicBool::new(true),
-            restart: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         }
     }
@@ -92,10 +93,12 @@ impl Shared {
         self.status.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Publish `status` if it says anything new.
-    fn publish(&self, status: CdrStatus) {
+    /// Publish `status`, which was found out while `change` was the last one, if
+    /// it still is and there is anything new in it.
+    fn publish(&self, change: u64, status: CdrStatus) {
+        let listening = self.listening();
         let mut current = self.status();
-        if *current != status {
+        if listening.change == change && *current != status {
             *current = status;
             self.status_dirty.store(true, Ordering::Relaxed);
         }
@@ -148,11 +151,6 @@ impl Worker {
     pub fn queued(&self) -> usize {
         self.input.buffer().capacity() - self.input.slots()
     }
-
-    /// Ask for a fresh start, after a retune.
-    pub fn restart(&self) {
-        self.shared.restart.store(true, Ordering::Relaxed);
-    }
 }
 
 impl Drop for Worker {
@@ -169,16 +167,20 @@ impl Drop for Worker {
 fn run(mut queue: rtrb::Consumer<Complex32>, shared: &Shared, channel_rate: f64) {
     let mut decoder = Decoder::new(channel_rate);
     let mut block: Vec<Complex32> = Vec::with_capacity(CHUNK);
-    shared.publish(decoder.status());
+    shared.publish(0, decoder.status());
     while !shared.stop.load(Ordering::Relaxed) {
-        if shared.restart.swap(false, Ordering::Relaxed) {
+        let (picked, change, restart) = {
+            let mut listening = shared.listening();
+            (listening.picked, listening.change, std::mem::take(&mut listening.restart))
+        };
+        if restart {
             // The station the queue holds is the one being tuned away from.
             let pending = queue.slots();
             if let Ok(chunk) = queue.read_chunk(pending) {
                 chunk.commit_all();
             }
             decoder = Decoder::new(channel_rate);
-            shared.publish(decoder.status());
+            shared.publish(change, decoder.status());
         }
 
         let n = queue.slots().min(CHUNK);
@@ -193,7 +195,7 @@ fn run(mut queue: rtrb::Consumer<Complex32>, shared: &Shared, channel_rate: f64)
             block.extend_from_slice(b);
             chunk.commit_all();
         }
-        decoder.process(&block, shared);
+        decoder.process(&block, picked, change, shared);
     }
 }
 
@@ -218,11 +220,8 @@ impl Decoder {
         }
     }
 
-    fn process(&mut self, iq: &[Complex32], shared: &Shared) {
-        let (picked, change) = {
-            let listening = shared.listening();
-            (listening.picked, listening.change)
-        };
+    /// Decode a block, listening to service `picked` since `change`.
+    fn process(&mut self, iq: &[Complex32], picked: Option<u16>, change: u64, shared: &Shared) {
         self.receiver.listen_to(picked);
         self.receiver.feed(iq, &mut self.events);
         let at_once = at_once(self.receiver.telemetry());
@@ -256,7 +255,7 @@ impl Decoder {
                 }
             }
         }
-        shared.publish(self.status());
+        shared.publish(change, self.status());
     }
 
     fn status(&self) -> CdrStatus {
@@ -300,5 +299,27 @@ fn status(t: &Telemetry, sound: &CdrSound) -> CdrStatus {
         services: t.services.clone(),
         service: t.service,
         unavailable: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block that was being decoded when the dial moved says nothing of the
+    /// new station.
+    #[test]
+    fn what_was_decoded_before_a_change_is_not_shown_after_it() {
+        let shared = Shared::new();
+        let old = CdrStatus { locked: true, network: "old".into(), ..CdrStatus::default() };
+        shared.publish(0, old.clone());
+        assert!(shared.status().locked);
+        shared.listening().switch_to(None);
+        *shared.status() = CdrStatus::default();
+        shared.status_dirty.store(false, Ordering::Relaxed);
+        shared.publish(0, old.clone());
+        assert!(!shared.status().locked && !shared.status_dirty.load(Ordering::Relaxed));
+        shared.publish(1, old);
+        assert!(shared.status().locked && shared.status_dirty.load(Ordering::Relaxed));
     }
 }
