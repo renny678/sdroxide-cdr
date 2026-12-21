@@ -19,6 +19,7 @@ or connects to a remote sdroxide server.
     - [2.20 HD Radio (NRSC-5)](#220-hd-radio-nrsc-5)
     - [2.22 QO-100 beacon plugin](#222-qo-100-beacon-plugin)
     - [2.23 Hardrock amplifier](#223-hardrock-amplifier)
+    - [2.24 CDR (China Digital Radio)](#224-cdr-china-digital-radio)
 3. [Digital modes (FT8, FT4, FT2, MSK144, JT65, JT9, FST4, Q65, FSK441, JTTY, PSK31, RTTY, Olivia, THOR, FSQ, Hellschreiber, SSTV, RIFP, weather fax, JS8, RF Paint, WSPR, PI4, packet, APRS, ADS-B, NAVTEX, ACARS, VDL2, AIS, HFDL, AtCHAT NET)](#3-digital-modes)
     - [3.17 AtCHAT NET](#317-atchat-net)
     - [3.18 ACARS](#318-acars-airline-datalink-on-airband)
@@ -56,7 +57,7 @@ or connects to a remote sdroxide server.
   selectable waterfall colour schemes (including an Icom-style palette).
 - **Dual VFO (A/B)** with split operation, VFO swap/copy, and an independently
   tunable sub-receiver with its own mode and filter.
-- **All the common modes:** LSB, USB, CW, AM, SAM, NFM, WFM, DRM, HD Radio, DIGU, DIGL, DSB,
+- **All the common modes:** LSB, USB, CW, AM, SAM, NFM, WFM, DRM, HD Radio, CDR, DIGU, DIGL, DSB,
   **ISB** (independent sideband — two services on one carrier, one in each ear), a
   spectrum-only mode (SPEC), the automatic digital modes **FT8**, **FT4** and
   **FT2**, the
@@ -422,7 +423,7 @@ popup with three sections:
   | Tab | Modes |
   |---|---|
   | **Voice** | LSB, USB, CW, AM, SAM, SAM-MRC, NFM, DSB, ISB, RADE |
-  | **Broadcast** | WFM, DRM, HD RADIO, SPEC |
+  | **Broadcast** | WFM, DRM, HD RADIO, SPEC, CDR |
   | **Keyboard** | PSK, RTTY, RTTY-FM, OLIVIA, CONTESTIA, THOR, DOMINOEX, MFSK, MT63, FSQ, JTTY, HELL, ATCHAT |
   | **Weak signal** | FT8, FT4, FT2, JS8, WSPR, PI4, FST4, Q65, JT65, JT9, MSK144, FSK441 |
   | **Image** | SSTV, SSTV-FM, RIFP, RFPAINT |
@@ -466,7 +467,7 @@ popup with three sections:
   On a radio that can transmit, a bar down the left edge of each mode chip says
   whether that mode does: a solid **red** bar for a mode that transmits, three
   grey **dots** for one that only receives. A key under the chips repeats it.
-  WFM, DRM, HD RADIO and SPEC count as receive-only, as do HFDL and the rest of
+  WFM, DRM, HD RADIO, CDR and SPEC count as receive-only, as do HFDL and the rest of
   the aviation and sea decoders, ISB, PI4, and JT65, JT9, FST4, Q65 and MSK144,
   whose transmit side is not built yet. In WFM, SPEC, DRM and HFDL the PTT still
   keys, but it sends a bare carrier, never the mode. On a receiver the chips
@@ -1017,6 +1018,11 @@ menu. Ordinary dragging and keyboard adjustment still work.
   answer is no: it shows how far up the chain the decode got and the error ratios
   of both digital sidebands. Full detail is in
   [2.20](#220-hd-radio-nrsc-5).
+- **CDR** (CDR only) — how the **CDR** (China Digital Radio) decoder is getting
+  on. It lights when a station's programmes are being received, with or without
+  sound: the sound needs an add-on, and hovering the button says when that is
+  what is missing. Click it for the window, which is also where you pick the
+  programme. Full detail is in [2.24](#224-cdr-china-digital-radio).
 - **Tone** (NFM only) — the **CTCSS tone or DCS code** under the signal. Analog
   FM systems carry a sub-audible tone below the voice so a receiver can ignore
   traffic that is not theirs, and the button shows what is arriving: `88.5` for a
@@ -4256,6 +4262,81 @@ and says *TRIPPED*, naming the reading that tripped it. Above its temperature
 limit it reads *OFF LINE · over temperature*. The amplifier does the
 protecting; sdroxide only reports it.
 
+### 2.24 CDR (China Digital Radio)
+
+**CDR** (GY/T 268) is the digital radio of the FM band in China. A station sends
+several programmes at once on a set of OFDM carriers, with its name and short
+texts beside them. Some stations place those carriers in the spectrum on either
+side of their ordinary FM programme, as HD Radio does; others have a channel to
+themselves.
+
+Select **CDR** on the **MODE** button — it is on the **Broadcast** tab, right of
+SPEC — and listen. It is a **broadcast** mode, like WFM and DRM: there is nothing
+to transmit and no transcript.
+
+**The sound needs an add-on.** CDR codes its sound with DRA+, and sdroxide comes
+without a decoder for that. The station's name, its programmes and their texts,
+and everything about the signal are received without one; to hear it, add the
+`onair_dra` library, which [OnAir SDR](https://github.com/adswill/OnAir-SDR)
+describes in its `docs/CODECS.md` and has the build files for. It goes beside
+the sdroxide executable as `onair_dra.dll` on Windows, `libonair_dra.so` on Linux
+or `libonair_dra.dylib` on macOS, and the CDR window names the exact place. It is
+found within a few seconds, without a restart. An OnAir on the same computer that
+has it already is enough, and the `SDROXIDE_DRA_LIB` environment variable names a
+library in any other place. With a remote client it is the *station's* computer
+that needs it, not the one the client runs on. Whether DRA+ is covered by patents
+is not known to the people who wrote the decoder, which is why neither program
+includes it.
+
+**Tuning.** Put the dial on the **middle of the channel**: on the carrier of the
+FM programme where there is one, and on the middle of the digital signal where
+there is none. The widest CDR signal reaches 250 kHz to either side, so **a
+complex sample rate of 1 Msps or more is ample**. Below 512 kHz the decoder is not
+started at all, and the window says so, naming the rate this receiver delivers;
+that is also what a CAT rig handing over demodulated audio gets. The passband is
+drawn at ±250 kHz and there are no filter presets: the decoder reads the real
+channel out of the transmission.
+
+**It is not instant.** The decoder needs a few seconds to find the signal and read
+the station's tables, and the sound is one to three seconds behind the station:
+CDR spreads its data over up to 2.56 seconds, so that a short fade can be
+repaired.
+
+**The CDR window** (the **CDR** button, [2.7](#27-receiver-controls)) shows across
+the top how far the decoder has got, in the order the stages come:
+
+| Stage | What it means |
+| --- | --- |
+| **SIGNAL** | A CDR signal has been found and is being followed. |
+| **PARAMETERS** | The station has said how it sends. |
+| **PROGRAMMES** | The list of its programmes has been read. |
+| **SOUND** | The selected programme is playing. |
+
+Below that come the name of the network and its country, and a line for each
+programme: a button to listen to it, its bit rate and the format of its sound, and
+the last text it sent. The standard gives programmes numbers and no names, so they
+are counted here as the station lists them, and hovering the button shows the
+number. Reception starts with the first programme that has sound; tuning to
+another station goes back to that. Data services are listed as well, and their
+content is not shown.
+
+Last come the figures of the signal:
+
+- **SNR** — the signal to noise ratio on the data carriers.
+- **ERRORS** — blocks of data that could not be corrected, out of all in the last
+  640 ms. It should read 0: the sound breaks up when it does not.
+- **OFFSET** — how far the station is from the dial. The same figure on every
+  station means your receiver's reference is off rather than anything being wrong
+  with the broadcast.
+- **CLOCK** — how fast the radio's sample clock runs against the station's.
+- **MODE** — transmission mode and spectrum mode. Spectrum modes 1 and 2 are
+  digital only; 9, 10, 22 and 23 sit beside an FM programme.
+- **CODING** — the constellation and the code rate of the programmes' data.
+
+The decoder is that of OnAir SDR, by Kristijonas Adomaitis and the OnAir
+contributors, rewritten in Rust for sdroxide. The two lines at the bottom of the
+window say so, as its licence asks.
+
 ---
 
 ---
@@ -4291,7 +4372,7 @@ after:
 | Tab | Group | Modes |
 |---|---|---|
 | **Voice** | | LSB, USB, CW, AM, SAM, NFM, DSB, ISB, RADE |
-| **Broadcast** | | WFM, DRM, HD RADIO, SPEC |
+| **Broadcast** | | WFM, DRM, HD RADIO, SPEC, CDR |
 | **Keyboard** — conversation at typing speed | | PSK, RTTY, RTTY-FM, OLIVIA, CONTESTIA, THOR, DOMINOEX, MFSK, MT63, FSQ, JTTY, HELL, ATCHAT |
 | **Weak signal** — fixed messages in timed slots | | FT8, FT4, FT2, JS8, WSPR, PI4, FST4, Q65, JT65, JT9, MSK144, FSK441 |
 | **Image** | | SSTV, SSTV-FM, RIFP, RFPAINT |
@@ -17863,7 +17944,7 @@ sends them.
 | `--freq <HZ>` | Center frequency in Hz (default: where the last session was left, or 14,200,000 on a first run). |
 | `--rate <HZ>` | Sample rate in Hz (default: from config). |
 | `--gain <DB>` | Overall RX gain in dB (default: hardware AGC or a moderate value). |
-| `--mode <MODE>` | Initial mode, matched without regard to case: LSB, USB, CW, AM, SAM, NFM, WFM, DRM, HD RADIO, ADS-B, VDL2, AIS, DIGU, DIGL, DSB, ISB, SPEC, FT8, FT4, FT2, JS8, WSPR, PSK, RTTY, RTTY-FM, PACKET, PACKET-HF, APRS, SSTV, SSTV-FM, RIFP, WEFAX, NAVTEX, ACARS, OLIVIA, THOR, FSQ, ATCHAT, HELL, RFPAINT, RADE, HFDL. `HD RADIO` is the one name with a space in it, so it needs quoting on the command line: `--mode "HD RADIO"`. Default: the mode the last session was left in. |
+| `--mode <MODE>` | Initial mode, matched without regard to case: LSB, USB, CW, AM, SAM, NFM, WFM, DRM, HD RADIO, CDR, ADS-B, VDL2, AIS, DIGU, DIGL, DSB, ISB, SPEC, FT8, FT4, FT2, JS8, WSPR, PSK, RTTY, RTTY-FM, PACKET, PACKET-HF, APRS, SSTV, SSTV-FM, RIFP, WEFAX, NAVTEX, ACARS, OLIVIA, THOR, FSQ, ATCHAT, HELL, RFPAINT, RADE, HFDL. `HD RADIO` is the one name with a space in it, so it needs quoting on the command line: `--mode "HD RADIO"`. Default: the mode the last session was left in. |
 | `--antenna <NAME>` | RX antenna port, as the device names it (LNAH, TX/RX — `--probe` lists them). Default: the port the last session was left on, and failing that whatever the driver selects. |
 | `--tx-antenna <NAME>` | TX antenna port, likewise (BAND1, BAND2). |
 | `--server` | Run as a server (web client + WebSocket streaming backend). |
@@ -19454,6 +19535,7 @@ using. Bind them under **Speech** on the Controls tab:
 | DSB | Double sideband. |
 | ISB | Independent sideband: two *different* signals on one carrier, one on each sideband — a broadcaster's two language services, or voice on one side and a teleprinter on the other. The lower sideband goes to your left ear and the upper to your right, so both can be listened to at once (or one recorded while the other is read). Receive only. |
 | DRM | Digital Radio Mondiale — digital shortwave broadcasting. Receive only; decodes the programme audio, the station label and its scrolling text. See [2.19](#219-drm-digital-radio-mondiale). |
+| CDR | China Digital Radio — the digital radio of the FM band in China. Receive only; decodes the programmes, the station's name and its texts, and plays the sound with an add-on. See [2.24](#224-cdr-china-digital-radio). |
 | SPEC | Spectrum only (no demodulation). |
 | FT8 / FT4 | Automatic digital modes with decoding, QSO sequencing, and logging. |
 | JS8 | JS8 — conversational messaging on FT8's waveform. Four speeds (Normal 15 s / Fast 10 s / Turbo 6 s / Slow 30 s); directed queries, heartbeats and multi-frame free text. |

@@ -206,6 +206,19 @@ fn in_fm_hd_centring_the_window_puts_the_lo_on_the_dial() {
     );
 }
 
+/// A CDR station's dial.
+const CDR_DIAL: f64 = 104_300_000.0;
+
+/// So does CDR, whose channel is wider still. Its guard would be the widest the
+/// front end's offset allows, for a spike that lands where the signal has no
+/// carriers.
+#[test]
+fn in_cdr_centring_the_window_puts_the_lo_on_the_dial() {
+    let (center, lo) = ask_for_center_in(Mode::Cdr, CDR_DIAL, CDR_DIAL);
+    assert!((center - CDR_DIAL).abs() < 1.0, "settled {:.0} Hz off the dial", center - CDR_DIAL);
+    assert!((lo - CDR_DIAL).abs() < 1.0, "the LO is {:.0} Hz off the dial", lo - CDR_DIAL);
+}
+
 /// HD on AM keeps the guard. Its innermost digital carriers sit within a few
 /// kHz of the carrier, under the analog audio, so there is somewhere for the
 /// spike to land — and nobody has measured it the way FM HD was.

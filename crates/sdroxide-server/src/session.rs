@@ -269,6 +269,7 @@ async fn run_session(
         hfdl_status,
         drm,
         hd,
+        cdr,
         relay,
         amp,
         profiles,
@@ -299,6 +300,7 @@ async fn run_session(
             latest.hfdl_status.clone(),
             latest.drm.clone(),
             latest.hd.clone(),
+            latest.cdr.clone(),
             latest.relay.clone(),
             latest.amp.clone(),
             latest.profiles.clone(),
@@ -346,6 +348,10 @@ async fn run_session(
     // The HD Radio broadcast being decoded, for the same reason again.
     if let Some(d) = hd {
         let _ = socket.send(msg(&ServerMsg::Hd(d))).await;
+    }
+    // And the CDR one.
+    if let Some(d) = cdr {
+        let _ = socket.send(msg(&ServerMsg::Cdr(d))).await;
     }
     // The ISM device table and where the decoder is listening. Both are slow
     // conditions — see `Latest::ism_reports`.

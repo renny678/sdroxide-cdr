@@ -218,7 +218,8 @@ fn mode_digit(m: Mode) -> char {
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais
-        | Mode::HdRadio => '4',
+        | Mode::HdRadio
+        | Mode::Cdr => '4',
         Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars => '5',
         Mode::Digl => '9',
         Mode::Digu

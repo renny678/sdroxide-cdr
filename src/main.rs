@@ -41,7 +41,9 @@ use sdroxide_types::{Backend, DeviceCaps, FobosPort, IcomNetConfig, RadioConfig}
 // A bare `version` would take the crate version, which cannot tell a nightly
 // apart from the release it was cut from — and `--version` is the first thing
 // asked of a build whose provenance is in doubt. See `sdroxide-version`.
-#[command(version = sdroxide_version::VERSION, about)]
+// The CDR decoder's terms ask for its attribution where a program without a
+// screen has its notices, and a server has none.
+#[command(version = sdroxide_version::VERSION, about, after_help = sdroxide_types::CDR_ATTRIBUTION)]
 struct Cli {
     /// SoapySDR device args, e.g. "driver=hackrf" (default: config, then first device)
     #[arg(long)]
@@ -85,10 +87,10 @@ struct Cli {
     gain: Option<f64>,
 
     /// Initial mode, matched without regard to case: LSB, USB, CW, AM, SAM, NFM,
-    /// WFM, DRM, HD RADIO, ADS-B, VDL2, AIS, DIGU, DIGL, DSB, ISB, SPEC, FT8,
-    /// FT4, FT2, JS8, WSPR, PI4, MSK144, JT65, JT9, FST4, Q65, FSK441, PSK, RTTY,
-    /// RTTY-FM, PACKET, PACKET-HF, APRS, SSTV, SSTV-FM, RIFP, WEFAX, NAVTEX, ACARS,
-    /// OLIVIA, THOR, FSQ, ATCHAT, HELL, RFPAINT, RADE, HFDL
+    /// WFM, DRM, HD RADIO, CDR, ADS-B, VDL2, AIS, DIGU, DIGL, DSB, ISB, SPEC,
+    /// FT8, FT4, FT2, JS8, WSPR, PI4, MSK144, JT65, JT9, FST4, Q65, FSK441, PSK,
+    /// RTTY, RTTY-FM, PACKET, PACKET-HF, APRS, SSTV, SSTV-FM, RIFP, WEFAX, NAVTEX,
+    /// ACARS, OLIVIA, THOR, FSQ, ATCHAT, HELL, RFPAINT, RADE, HFDL
     ///
     /// "HD RADIO" is the one name with a space in it, so it needs the quotes.
     ///

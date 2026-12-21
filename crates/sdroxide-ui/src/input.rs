@@ -1699,13 +1699,13 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        // DRM, HD Radio and ADS-B sit side by side in `Mode::ALL`.
+        // DRM, HD Radio and CDR sit side by side in `Mode::ALL`.
         assert_eq!(step(Mode::Drm, Action::ModeNext, false), Mode::HdRadio);
-        assert_eq!(step(Mode::Drm, Action::ModeNext, true), Mode::Adsb);
-        assert_eq!(step(Mode::Adsb, Action::ModePrev, true), Mode::Drm);
+        assert_eq!(step(Mode::Drm, Action::ModeNext, true), Mode::Cdr);
+        assert_eq!(step(Mode::Cdr, Action::ModePrev, true), Mode::Drm);
         // Already in it — selected some other way — stepping still moves on
         // from where the radio is, rather than from the top of the list.
-        assert_eq!(step(Mode::HdRadio, Action::ModeNext, true), Mode::Adsb);
+        assert_eq!(step(Mode::HdRadio, Action::ModeNext, true), Mode::Cdr);
     }
 
     /// Issue #136: a step lands on the step *grid*. Panadapter dragging tunes

@@ -1775,7 +1775,8 @@ fn mode_to_flex(m: Mode) -> &'static str {
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais
-        | Mode::HdRadio => "FM",
+        | Mode::HdRadio
+        | Mode::Cdr => "FM",
         Mode::Digl => "DIGL",
         Mode::Digu
         | Mode::Ft8

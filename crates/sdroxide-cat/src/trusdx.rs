@@ -177,7 +177,8 @@ fn mode_digit(m: Mode) -> char {
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais
-        | Mode::HdRadio => '4',
+        | Mode::HdRadio
+        | Mode::Cdr => '4',
         Mode::Usb
         | Mode::Spec
         | Mode::Hfdl

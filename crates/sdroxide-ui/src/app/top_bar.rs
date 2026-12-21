@@ -3897,6 +3897,17 @@ impl SdroxideApp {
                     self.show_hd = !self.show_hd;
                 }
             }
+            RxChip::Cdr => {
+                // Lit while programmes are being received — with or without
+                // sound, because the sound needs an add-on: a station that is
+                // coming in fine must not read as one that is not there. The
+                // hover says which of the two it is.
+                let hover = cdr_chip_hint(self.cdr.as_ref());
+                let decoding = self.cdr.as_ref().is_some_and(|d| d.decoding());
+                if crate::chrome::chip(ui, decoding, "CDR").on_hover_text(hover).clicked() {
+                    self.show_cdr = !self.show_cdr;
+                }
+            }
             RxChip::Defaults => self.mode_defaults_chip(ui, cmds),
             RxChip::Tone => {
                 // CTCSS/DCS: what is coming in, and optionally what has to be
@@ -8409,6 +8420,8 @@ enum RxChip {
     Drm,
     /// The HD Radio decoder's state.
     Hd,
+    /// The CDR decoder's state.
+    Cdr,
     /// NFM's sub-audible tone.
     Tone,
     /// The way back to the mode's own settings, drawn only while they differ
@@ -8461,6 +8474,7 @@ impl RxChip {
             Self::Rds => "RDS",
             Self::Drm => "DRM",
             Self::Hd => "HD",
+            Self::Cdr => "CDR",
             // Armed but silent — the dot marks the tone as a requirement
             // rather than a decode, and a DCS code reads longer than any
             // CTCSS tone.
@@ -8626,6 +8640,23 @@ fn bw_chip_hint(mode: Mode, lo: f32, hi: f32) -> String {
     tr!("topbar-filter-hint", what = what.to_string())
 }
 
+/// What the CDR chip says when pointed at.
+fn cdr_chip_hint(status: Option<&sdroxide_types::CdrStatus>) -> String {
+    use sdroxide_types::CdrSound;
+    let Some(d) = status else { return tr!("topbar-cdr-click-decoder-s-state") };
+    if d.unavailable.is_some() {
+        return tr!("topbar-cdr-unavailable");
+    }
+    if !d.decoding() {
+        return if d.locked { tr!("topbar-cdr-acquiring") } else { tr!("topbar-cdr-no-signal") };
+    }
+    match d.sound {
+        CdrSound::NoDecoder(_) | CdrSound::BadDecoder(_) => tr!("topbar-cdr-no-decoder"),
+        _ if d.network.is_empty() => tr!("topbar-cdr-decoding-click-details"),
+        _ => tr!("topbar-cdr-hover", station = d.network),
+    }
+}
+
 /// The RX box's chip run in a mode: the six every mode carries, then whatever
 /// the mode itself brings — a subcarrier to read, a tone to gate on.
 ///
@@ -8668,6 +8699,8 @@ fn rx_chips(mode: Mode, mic: bool, rig_audio: bool) -> Vec<RxChip> {
         Mode::Drm => chips.push(RxChip::Drm),
         // The same for HD Radio, which can hold sync without decoding audio.
         Mode::HdRadio => chips.push(RxChip::Hd),
+        // And for CDR.
+        Mode::Cdr => chips.push(RxChip::Cdr),
         // Only NFM carries a sub-audible tone.
         Mode::Nfm => chips.push(RxChip::Tone),
         _ => {}
@@ -9653,6 +9686,7 @@ fn mode_tip(m: Mode) -> String {
         Mode::Wfm => tr!("mode-tip-wfm"),
         Mode::Drm => tr!("mode-tip-drm"),
         Mode::HdRadio => tr!("mode-tip-hdradio"),
+        Mode::Cdr => tr!("mode-tip-cdr"),
         Mode::Digu => tr!("mode-tip-digu"),
         Mode::Digl => tr!("mode-tip-digl"),
         Mode::Dsb => tr!("mode-tip-dsb"),
@@ -9802,10 +9836,10 @@ const MODE_TABS: &[(ModeTab, ModeGroups)] = &[
             ],
         )],
     ),
-    // DRM and HD Radio are here rather than with the digital modes: they are
-    // broadcasts to listen to, demodulators like WFM beside them, not modes
+    // DRM, HD Radio and CDR are here rather than with the digital modes: they
+    // are broadcasts to listen to, demodulators like WFM beside them, not modes
     // the digi engine works.
-    (ModeTab::Broadcast, &[(None, &[Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec])]),
+    (ModeTab::Broadcast, &[(None, &[Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec, Mode::Cdr])]),
     (
         ModeTab::Keyboard,
         &[(
@@ -12210,6 +12244,46 @@ mod tests {
             click_in_band_mode_menu(&state, "WFM")
                 .contains(&Command::SetMode { rx: RxId::Main, mode: Mode::Wfm })
         );
+    }
+
+    /// CDR is on the broadcast tab, right of SPEC, and picks its mode; on a
+    /// radio that cannot give it the stream it needs it is greyed out.
+    #[test]
+    fn cdr_is_offered_beside_spec() {
+        let broadcast = MODE_TABS.iter().find(|(tab, _)| *tab == ModeTab::Broadcast).unwrap().1;
+        let modes: Vec<Mode> = broadcast.iter().flat_map(|(_, modes)| modes.iter().copied()).collect();
+        assert_eq!(modes, [Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec, Mode::Cdr]);
+
+        let mut state = RadioState::default();
+        let picked = click_in_band_mode_menu(&state, "CDR");
+        assert!(
+            picked.contains(&Command::SetMode { rx: RxId::Main, mode: Mode::Cdr }),
+            "{picked:?}"
+        );
+        state.cdr_unavailable = Some("audio only".into());
+        assert!(click_in_band_mode_menu(&state, "CDR").is_empty());
+        assert_eq!(state.mode_unavailable(Mode::Cdr), Some("audio only"));
+    }
+
+    /// The CDR chip is there in the CDR mode and in no other, where WFM has its
+    /// RDS one. Pointed at, it says why a station that is received is silent.
+    #[test]
+    fn the_cdr_chip_belongs_to_the_cdr_mode() {
+        use sdroxide_types::{CdrService, CdrSound, CdrStatus};
+        for mode in Mode::ALL {
+            let chips = rx_chips(mode, false, false);
+            assert_eq!(chips.contains(&RxChip::Cdr), mode == Mode::Cdr, "{mode:?}");
+        }
+        let mut d = CdrStatus::default();
+        assert_eq!(cdr_chip_hint(Some(&d)), tr!("topbar-cdr-no-signal"));
+        d.locked = true;
+        assert_eq!(cdr_chip_hint(Some(&d)), tr!("topbar-cdr-acquiring"));
+        d.multiplex = true;
+        d.services.push(CdrService { id: 1, audio: true, ..CdrService::default() });
+        d.network = "Test".into();
+        assert!(cdr_chip_hint(Some(&d)).contains("Test"));
+        d.sound = CdrSound::NoDecoder("onair_dra.dll".into());
+        assert_eq!(cdr_chip_hint(Some(&d)), tr!("topbar-cdr-no-decoder"));
     }
 
     /// Open the band/mode menu on a `screen`-sized viewport and measure the

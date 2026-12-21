@@ -8559,6 +8559,7 @@ dependencies = [
  "sdroxide-airspyhf",
  "sdroxide-audio",
  "sdroxide-cat",
+ "sdroxide-cdr",
  "sdroxide-config",
  "sdroxide-dsp",
  "sdroxide-elad",
@@ -8704,6 +8705,20 @@ dependencies = [
  "sdroxide-types",
  "serialport",
  "thiserror 2.0.20",
+ "tracing",
+]
+
+[[package]]
+name = "sdroxide-cdr"
+version = "1.8.1"
+dependencies = [
+ "encoding_rs",
+ "libloading 0.9.0",
+ "num-complex",
+ "rtrb",
+ "rustfft",
+ "sdroxide-dsp",
+ "sdroxide-types",
  "tracing",
 ]
 
@@ -9134,6 +9149,7 @@ dependencies = [
  "sdroxide-ais",
  "sdroxide-aprs",
  "sdroxide-ax25",
+ "sdroxide-cdr",
  "sdroxide-config",
  "sdroxide-digi",
  "sdroxide-drm",

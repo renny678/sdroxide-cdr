@@ -347,6 +347,9 @@ pub(crate) struct Latest {
     /// same position: sync and multiplex facts are standing conditions, not
     /// events.
     pub hd: Option<sdroxide_types::HdRadioStatus>,
+    /// What the CDR decoder has made of the broadcast currently tuned, replayed
+    /// on connect like `hd`.
+    pub cdr: Option<sdroxide_types::CdrStatus>,
     /// The station's saved profile names, announced at engine start and after
     /// every change, and replayed on connect for the same reason as
     /// `memories`: a client that attaches later would otherwise offer nothing.
@@ -1283,6 +1286,10 @@ fn handle_event(shared: &Shared, ev: RadioEvent) {
             RadioEvent::HdRadio(h) => {
                 latest.hd = Some(h.clone());
                 Some(ServerMsg::Hd(h))
+            }
+            RadioEvent::Cdr(c) => {
+                latest.cdr = Some(c.clone());
+                Some(ServerMsg::Cdr(c))
             }
             RadioEvent::SkimmerSpots(s) => Some(ServerMsg::SkimmerSpots(s)),
             RadioEvent::IsmReports(r) => {

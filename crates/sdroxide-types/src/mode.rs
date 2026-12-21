@@ -424,6 +424,15 @@ pub enum Mode {
     ///
     /// Appended for the same reason as [`Mode::Hell`].
     Contestia,
+    /// CDR (China Digital Radio, GY/T 268) — the digital radio of the FM band in
+    /// China: OFDM carrying several programmes, in a channel of its own or in two
+    /// sidebands beside an analogue FM programme.
+    ///
+    /// A broadcast mode like [`Mode::HdRadio`], and like it receive only: a
+    /// *demodulator* rather than one of the digital modes above. The dial is the
+    /// middle of the channel, which is where the analogue programme sits when
+    /// there is one. Appended for the same reason as [`Mode::Hell`].
+    Cdr,
 }
 
 /// The bands on which a mode that keeps phone practice rides the lower
@@ -458,7 +467,7 @@ impl Mode {
 
     /// Every mode, in the order they cycle and appear in the picker — which is
     /// deliberately *not* the enum's declaration order (see [`Mode::Hell`]).
-    pub const ALL: [Mode; 56] = [
+    pub const ALL: [Mode; 57] = [
         Mode::Lsb,
         Mode::Usb,
         Mode::Cw,
@@ -468,6 +477,7 @@ impl Mode {
         Mode::Wfm,
         Mode::Drm,
         Mode::HdRadio,
+        Mode::Cdr,
         Mode::Adsb,
         Mode::Vdl2,
         Mode::Ais,
@@ -981,6 +991,7 @@ impl Mode {
                 | Mode::Isb
                 | Mode::Ais
                 | Mode::HdRadio
+                | Mode::Cdr
                 // A decoder for a beacon network's signal, not a beacon
                 // implementation — see `Mode::Pi4`'s own doc comment.
                 | Mode::Pi4
@@ -1079,6 +1090,7 @@ impl Mode {
             Mode::Pi4 => "PI4",
             Mode::Drm => "DRM",
             Mode::HdRadio => "HD RADIO",
+            Mode::Cdr => "CDR",
             Mode::Adsb => "ADS-B",
             Mode::Vdl2 => "VDL2",
             Mode::Isb => "ISB",
@@ -1217,6 +1229,9 @@ impl Mode {
             // operator can see that both digital sidebands are being read
             // rather than the analogue carrier alone.
             Mode::HdRadio => (-200_000.0, 200_000.0),
+            // Likewise: the widest channel the standard has, which is what the
+            // decoder reads whatever the station uses of it.
+            Mode::Cdr => (-250_000.0, 250_000.0),
             Mode::Nfm => (-8000.0, 8000.0),
             Mode::Wfm => (-96_000.0, 96_000.0),
             // Not a receive filter — nothing narrows this stream, and the
@@ -1492,7 +1507,8 @@ impl Mode {
             | Mode::Vdl2
             | Mode::Ais
             | Mode::Hfdl
-            | Mode::HdRadio => C::Fm,
+            | Mode::HdRadio
+            | Mode::Cdr => C::Fm,
             // Everything a rig would be put into DATA (or DIGI) for, on either
             // sideband — including RIFP and VHF packet, which the rig carries
             // as FM data rather than SSB but still through its data input.
@@ -1560,6 +1576,7 @@ impl Mode {
                 | Mode::Ais
                 | Mode::Hfdl
                 | Mode::HdRadio
+                | Mode::Cdr
         )
     }
 
@@ -1608,7 +1625,10 @@ impl Mode {
     /// away to a dead band in the waterfall and the spectrum. The same argument
     /// covers the receive-only image lanes: their content is tone, not voice.
     pub fn auto_notch_applies(self) -> bool {
-        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio) {
+        if matches!(
+            self,
+            Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio | Mode::Cdr
+        ) {
             return false;
         }
         if self.is_image() || self.is_wefax() || self.is_hell() || self.is_rf_paint() {
@@ -1641,6 +1661,8 @@ impl Mode {
             // others have one: the number does not narrow anything, it only
             // says what the decoder is reading.
             Mode::HdRadio => 250_000.0,
+            // Likewise, for the widest CDR channel.
+            Mode::Cdr => 300_000.0,
             _ => 24_000.0,
         }
     }
@@ -1680,6 +1702,7 @@ impl Mode {
                 | Mode::Packet
                 | Mode::Aprs
                 | Mode::HdRadio
+                | Mode::Cdr
         )
     }
 
@@ -1792,6 +1815,7 @@ impl Mode {
             | Mode::PacketHf
             | Mode::Rade
             | Mode::HdRadio
+            | Mode::Cdr
             | Mode::Msk144
             | Mode::Jt65
             | Mode::Jt9
@@ -2488,6 +2512,7 @@ mod tests {
             (Mode::Mfsk, 53),
             (Mode::DominoEx, 54),
             (Mode::Contestia, 55),
+            (Mode::Cdr, 56),
         ];
         for (mode, index) in pinned {
             assert_eq!(mode as u8, index, "{} moved", mode.label());
@@ -2534,7 +2559,7 @@ mod tests {
         // dropped and nothing listed twice.
         // The last variant *by discriminant*, which is the one appended most
         // recently — not the one that reads last in the picker.
-        let last = Mode::Contestia as u8;
+        let last = Mode::Cdr as u8;
         for i in 0..=last {
             let present = Mode::ALL.iter().filter(|m| **m as u8 == i).count();
             assert_eq!(present, 1, "discriminant {i} appears {present} times in Mode::ALL");

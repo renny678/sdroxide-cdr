@@ -315,6 +315,10 @@ pub enum RadioEvent {
     /// moves — the sync lights, the sideband MER and the station text all
     /// change on their own.
     HdRadio(crate::HdRadioStatus),
+    /// What the CDR (China Digital Radio) decoder has made of the broadcast on
+    /// the main receiver. A whole snapshot, emitted a few times a second while
+    /// anything moves, like [`RadioEvent::HdRadio`].
+    Cdr(crate::CdrStatus),
     /// Every aircraft the ADS-B decoder is still tracking, plus what the
     /// demodulator is seeing, re-sent whole a couple of times a second
     /// (issue #160).

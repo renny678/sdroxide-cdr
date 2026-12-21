@@ -1858,7 +1858,15 @@ use sdroxide_types::{
 /// the whole state out of step.
 ///
 /// v240: `RelayChannel` gains opt-in `band_routed` selection for on-air roles.
-pub const PROTO_VERSION: u16 = 240;
+///
+/// v10240: CDR (China Digital Radio) reception, on top of v240. `Mode::Cdr`,
+/// `ServerMsg::Cdr` carrying [`sdroxide_types::CdrStatus`],
+/// `Command::SetCdrService` for the programmes of a multiplex, and
+/// `RadioState::cdr_unavailable`, the reason to show on the greyed-out mode:
+/// all appended last. This build is not an official sdroxide release, so it
+/// counts from ten thousand up: the official v241 is a different protocol, and
+/// neither side may take the other for its own.
+pub const PROTO_VERSION: u16 = 10_240;
 const VERSION_BYTE: u8 = 0x13;
 
 #[derive(Debug, thiserror::Error)]
@@ -2397,6 +2405,14 @@ pub enum ServerMsg {
     ///
     /// Appended last, for the usual reason.
     HfdlStatus(Box<sdroxide_types::HfdlStatus>),
+
+    /// `RadioEvent::Cdr`: what the CDR decoder has made of the broadcast on the
+    /// main receiver. A snapshot — see [`sdroxide_types::CdrStatus`]. Like
+    /// [`ServerMsg::Hd`], the decoding happens where the radio is and only the
+    /// result travels.
+    ///
+    /// Appended last, for the usual reason.
+    Cdr(sdroxide_types::CdrStatus),
 }
 
 /// One radio in a station's roster, as a client sees it.
@@ -3563,6 +3579,59 @@ mod tests {
         for m in &msgs {
             assert_eq!(&decode::<ServerMsg>(&encode(m).unwrap()).unwrap(), m);
         }
+    }
+
+    /// What the CDR decoder says travels whole — every nested type of it, since
+    /// postcard is positional — and so do the command that picks a service and
+    /// the reason a station cannot receive CDR.
+    #[test]
+    fn roundtrip_cdr() {
+        use sdroxide_types::{CdrCodeRate, CdrModulation, CdrService, CdrSound, CdrStatus};
+        let status = CdrStatus {
+            locked: true,
+            sys_info: true,
+            multiplex: true,
+            snr_db: 21.5,
+            freq_offset_hz: -120.0,
+            clock_ppm: 3.5,
+            tx_mode: 1,
+            spectrum_mode: 9,
+            modulation: Some(CdrModulation::Qam16),
+            code_rate: Some(CdrCodeRate::Half),
+            words: 96,
+            words_bad: 1,
+            network: "中国广播".into(),
+            country: "CHN".into(),
+            services: vec![CdrService {
+                id: 0x1001,
+                seen: true,
+                audio: true,
+                kbps: 64.0,
+                sample_rate: 48_000,
+                channels: 2,
+                language: "chi".into(),
+                text: "你好".into(),
+                ..CdrService::default()
+            }],
+            service: Some(0x1001),
+            ..CdrStatus::default()
+        };
+        for sound in [
+            CdrSound::Waiting,
+            CdrSound::Playing,
+            CdrSound::NoDecoder("onair_dra.dll".into()),
+            CdrSound::BadDecoder("a 32-bit library".into()),
+        ] {
+            let m = ServerMsg::Cdr(CdrStatus { sound, ..status.clone() });
+            assert_eq!(decode::<ServerMsg>(&encode(&m).unwrap()).unwrap(), m);
+        }
+        let m = ClientMsg::Command(Command::SetCdrService { id: 0x1002 });
+        assert_eq!(decode::<ClientMsg>(&encode(&m).unwrap()).unwrap(), m);
+        let m = ServerMsg::State(RadioState {
+            cdr_unavailable: Some("an audio-only radio".into()),
+            ..RadioState::default()
+        });
+        assert_eq!(decode::<ServerMsg>(&encode(&m).unwrap()).unwrap(), m);
     }
 
     /// Whether CW leaves as audio is a capability, and the client needs it to

@@ -1,0 +1,181 @@
+name: CDR tests
+
+# The checks behind this repository's CDR mode: the decoder against its own test
+# station and with the coded sound of a real one, every crate the mode is wired
+# through, the web client, and the style. sdroxide itself has no such workflow;
+# release.yml only builds.
+on:
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  # As in release.yml.
+  RUST_TOOLCHAIN: "1.98.1"
+  # The OnAir release the decoder is ported from.
+  ONAIR: v5.3
+
+concurrency:
+  group: cdr-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On Windows too: that is where the sound add-on is a DLL.
+  decoder:
+    name: decoder (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Cargo reads every member's manifest before it builds one of them, and
+      # sdroxide-hfdl's names the vendor/xng submodule.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cdr-decoder
+          cache-on-failure: true
+      # Made here to test with, and gone with the runner. sdroxide has neither
+      # the codec nor the sound.
+      - name: OnAir's DRA+ add-on and sound clips
+        run: |
+          raw=https://raw.githubusercontent.com/adswill/OnAir-SDR/$ONAIR
+          work=$RUNNER_TEMP
+          if command -v cygpath > /dev/null; then work=$(cygpath -m "$work"); fi
+          mkdir -p "$work/clips" "$work/dra"
+          for f in cdr_dra_clip.h cdr_dra_ext_units.h; do
+            curl -sSfL "$raw/tests/cdr/$f" -o "$work/clips/$f"
+          done
+          for f in extract_dra.py CMakeLists.txt; do
+            curl -sSfL "$raw/tools/addons/dra/$f" -o "$work/dra/$f"
+          done
+          cd "$work/dra"
+          python extract_dra.py || python3 extract_dra.py
+          cmake -S . -B build -DDRA_SRC=dra_src
+          cmake --build build --config Release
+          lib=$(find "$work/dra/build" -name '*onair_dra.dll' -o -name '*onair_dra.so' | head -n1)
+          ls -l "$lib"
+          {
+            echo "SDROXIDE_DRA_LIB=$lib"
+            echo "SDROXIDE_ONAIR_CDR_TESTS=$work/clips"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo test --locked -p sdroxide-cdr --all-targets --no-run
+      - name: Test
+        run: cargo test --locked -p sdroxide-cdr --no-fail-fast -- --show-output
+      - name: Test without the add-on
+        run: |
+          unset SDROXIDE_DRA_LIB SDROXIDE_ONAIR_CDR_TESTS
+          cargo test --locked -p sdroxide-cdr -- chain audio dra demod
+
+  # The crates that learned of the mode.
+  crates:
+    name: crates (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: radio
+            packages: -p sdroxide-radio --no-default-features
+          - name: ui
+            packages: -p sdroxide-ui
+          - name: server
+            packages: >-
+              -p sdroxide-types -p sdroxide-proto -p sdroxide-dsp -p sdroxide-server
+              -p sdroxide-cat -p sdroxide-rigctld -p sdroxide-smartsdr
+              -p sdroxide-speech -p sdroxide-tci
+          - name: program
+            packages: -p sdroxide --no-default-features
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config cmake autoconf automake libtool libclang-dev
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cdr-crates-${{ matrix.name }}
+          cache-on-failure: true
+      - name: Fetch the Opus model
+        run: packaging/fetch-opus-model.sh "$RUNNER_TEMP/opus-model"
+      - name: Test
+        run: cargo test --locked ${{ matrix.packages }} --no-fail-fast
+
+  web:
+    name: web client compiles
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cdr-web-check
+          cache-on-failure: true
+      - run: cargo check --locked -p sdroxide-web --target wasm32-unknown-unknown
+
+  style:
+    name: style
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cdr-style
+          cache-on-failure: true
+      # By name: `--all` would follow a path dependency into vendor/xng and
+      # format that too.
+      - name: rustfmt
+        run: |
+          cargo fmt -p sdroxide -p sdroxide-cdr -p sdroxide-types -p sdroxide-dsp \
+            -p sdroxide-radio -p sdroxide-proto -p sdroxide-server -p sdroxide-ui \
+            -p sdroxide-cat -p sdroxide-rigctld -p sdroxide-smartsdr -p sdroxide-speech \
+            -p sdroxide-tci
+          git diff > "$RUNNER_TEMP/rustfmt.patch"
+          cat "$RUNNER_TEMP/rustfmt.patch"
+          git checkout -q .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rustfmt
+          path: ${{ runner.temp }}/rustfmt.patch
+          retention-days: 3
+      - name: clippy
+        if: always()
+        run: cargo clippy --locked -p sdroxide-cdr -p sdroxide-types --all-targets -- -D warnings
+      - name: Formatted as sdroxide is
+        run: test ! -s "$RUNNER_TEMP/rustfmt.patch"

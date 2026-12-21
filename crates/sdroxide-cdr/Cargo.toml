@@ -1,0 +1,24 @@
+[package]
+name = "sdroxide-cdr"
+version.workspace = true
+edition.workspace = true
+# CDR, China Digital Radio (GY/T 268), as a decoder of our own: a port to Rust of
+# the one in OnAir SDR (https://github.com/adswill/OnAir-SDR), GPL-3.0-or-later
+# with the attribution terms of ADDITIONAL-TERMS.md. The sound codec, DRA+, is
+# not part of it: the user adds a library for that, found with dlopen at run
+# time (see src/dra.rs).
+license.workspace = true
+
+# Native-only: a decoder thread, and dlopen. Must never be a dependency of any
+# wasm-targeted crate.
+
+[dependencies]
+libloading.workspace = true
+sdroxide-types.workspace = true
+sdroxide-dsp.workspace = true
+num-complex.workspace = true
+rustfft.workspace = true
+rtrb.workspace = true
+tracing.workspace = true
+# The names and texts of Chinese stations come in GB 18030, Big5 and UTF-16.
+encoding_rs = "0.8"

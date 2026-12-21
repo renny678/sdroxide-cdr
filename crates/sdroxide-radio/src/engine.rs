@@ -15,6 +15,7 @@ use tracing::{debug, info, trace, warn};
 
 use sdroxide_adsb::{AdsbAction, AdsbController};
 use sdroxide_ais::{AisAction, AisController};
+use sdroxide_cdr::CdrDemod;
 use sdroxide_config::BandStacks;
 use sdroxide_digi::{
     AcarsController, AprsController, AtChatController, CwController, DigiAction, DigiController,
@@ -578,6 +579,15 @@ const HD_RADIO_INTERVAL: Duration = Duration::from_millis(250);
 /// at least that far apart on the band, so half of one is comfortably inside
 /// "the same station" and anything past it is somebody else.
 const HD_RADIO_RETUNE_HZ: f64 = 100_000.0;
+
+/// How often the CDR status is polled, for the same reason as
+/// [`HD_RADIO_INTERVAL`].
+const CDR_INTERVAL: Duration = Duration::from_millis(250);
+
+/// How far the dial has to move before the CDR decoder is told to re-acquire.
+/// It finds a signal up to some 10 kHz off the dial, so after a move of twice
+/// that the station it was reading cannot be the one it finds.
+const CDR_RETUNE_HZ: f64 = 20_000.0;
 
 /// How far the dial has to move before the RDS decoder is told to forget the
 /// station.
@@ -1177,19 +1187,22 @@ impl RxChain {
             self.ddc.set_offset_hz(self.offset_hz);
         }
         // Release the old demodulator before building the new one. For most
-        // modes that is housekeeping; for DRM and HD Radio it is the difference
-        // between one decoder and two, because assigning over `self.demod`
-        // would construct the replacement first and only then drop what was
-        // there. Two of either briefly coexisting is a lot of vendored C
-        // running twice on two threads for no reason, and `set_rx_mode` does
-        // not early-return when the mode has not actually changed — so a rig
-        // reporting its mode back can trigger it at any moment.
+        // modes that is housekeeping; for DRM, HD Radio and CDR it is the
+        // difference between one decoder and two, because assigning over
+        // `self.demod` would construct the replacement first and only then drop
+        // what was there. Two of any of them briefly coexisting is a whole
+        // receiver running twice on two threads for no reason, and
+        // `set_rx_mode` does not early-return when the mode has not actually
+        // changed — so a rig reporting its mode back can trigger it at any
+        // moment.
         self.demod = None;
-        // Every mode but these two comes from `make_demod`. Their decoders are
-        // C libraries — DRM's linked in, HD Radio's loaded at run time — which
-        // `sdroxide-dsp` cannot depend on and still build for the browser, so
-        // they are constructed here instead — see `Demodulator::take_drm` and
-        // `Demodulator::take_hd_radio`.
+        // Every mode but these three comes from `make_demod`. Two of their
+        // decoders are C libraries — DRM's linked in, HD Radio's loaded at run
+        // time — and CDR's has a thread of its own and a sound decoder loaded
+        // at run time: nothing `sdroxide-dsp` could depend on and still build
+        // for the browser. So they are constructed here instead — see
+        // `Demodulator::take_drm`, `Demodulator::take_hd_radio` and
+        // `Demodulator::take_cdr`.
         self.demod = match rx.mode {
             Mode::Drm => Some(Box::new(DrmDemod::new(self.ddc.out_rate())) as Box<dyn Demodulator>),
             Mode::HdRadio => {
@@ -1199,6 +1212,7 @@ impl RxChain {
                 let hd = if hd_radio_is_am(dial_hz) { HdMode::Am } else { HdMode::Fm };
                 Some(Box::new(HdDemod::new(self.ddc.out_rate(), hd)) as Box<dyn Demodulator>)
             }
+            Mode::Cdr => Some(Box::new(CdrDemod::new(self.ddc.out_rate())) as Box<dyn Demodulator>),
             _ => make_demod(rx.mode, self.ddc.out_rate()),
         };
         if let Some(d) = self.demod.as_mut() {
@@ -1651,6 +1665,26 @@ impl RxChain {
     fn set_hd_program(&mut self, program: u8) {
         if let Some(d) = self.demod.as_mut() {
             d.set_hd_program(program);
+        }
+    }
+
+    /// What the CDR decoder has made of the broadcast since the last poll, or
+    /// `None` when nothing has moved. Only CDR ever answers.
+    fn take_cdr(&mut self) -> Option<sdroxide_types::CdrStatus> {
+        self.demod.as_mut().and_then(|d| d.take_cdr())
+    }
+
+    /// Re-acquire, for the same reason as [`RxChain::reset_rds`].
+    fn reset_cdr(&mut self) {
+        if let Some(d) = self.demod.as_mut() {
+            d.reset_cdr();
+        }
+    }
+
+    /// Listen to a different service of the CDR multiplex, by its identifier.
+    fn set_cdr_service(&mut self, id: u16) {
+        if let Some(d) = self.demod.as_mut() {
+            d.set_cdr_service(id);
         }
     }
 }
@@ -3681,6 +3715,8 @@ struct Engine {
     drm_dial_hz: f64,
     /// The same, for the HD Radio decoder — see [`HD_RADIO_RETUNE_HZ`].
     hd_dial_hz: f64,
+    /// The same, for the CDR decoder — see [`CDR_RETUNE_HZ`].
+    cdr_dial_hz: f64,
     /// WSJT-X UDP broadcast: decodes, status and logged QSOs sent out for
     /// GridTracker, JTAlert, N1MM+ and Log4OM. Present while enabled.
     wsjtx: Option<sdroxide_wsjtx::WsjtxUdp>,
@@ -4610,6 +4646,8 @@ fn engine_thread(
         .mode_unavailable(Mode::HdRadio)
         .or_else(sdroxide_nrsc5::unavailable_reason)
         .map(str::to_string);
+    // CDR's decoder is built in, so only the radio can rule it out.
+    state.cdr_unavailable = source.mode_unavailable(Mode::Cdr).map(str::to_string);
     // Seeded here, next to the other config-derived state, so the very first
     // broadcast carries the real guard settings and no client ever renders the
     // 0.0 that `TxState::default()` would give it.
@@ -5208,6 +5246,7 @@ fn engine_thread(
         rds_dial_hz: 0.0,
         drm_dial_hz: 0.0,
         hd_dial_hz: 0.0,
+        cdr_dial_hz: 0.0,
         tci_srv: None,
         tci_cfg: TciServerConfig::default(),
         tci_srv_err: None,
@@ -5519,6 +5558,7 @@ fn engine_thread(
     let mut next_rds = Instant::now();
     let mut next_drm = Instant::now();
     let mut next_hd = Instant::now();
+    let mut next_cdr = Instant::now();
     let mut next_session = Instant::now() + SESSION_SAVE_INTERVAL;
 
     // The band-dependent gain ranges, once, before anything is published: the
@@ -6109,6 +6149,12 @@ fn engine_thread(
             next_hd = now + HD_RADIO_INTERVAL;
             if let Some(hd) = engine.main.as_mut().and_then(|c| c.take_hd_radio()) {
                 let _ = engine.event_tx.send(RadioEvent::HdRadio(hd));
+            }
+        }
+        if now >= next_cdr {
+            next_cdr = now + CDR_INTERVAL;
+            if let Some(cdr) = engine.main.as_mut().and_then(|c| c.take_cdr()) {
+                let _ = engine.event_tx.send(RadioEvent::Cdr(cdr));
             }
         }
         if now >= next_session {
@@ -9916,6 +9962,11 @@ impl Engine {
             SetHdProgram { program } => {
                 if let Some(c) = self.main.as_mut() {
                     c.set_hd_program(program);
+                }
+            }
+            SetCdrService { id } => {
+                if let Some(c) = self.main.as_mut() {
+                    c.set_cdr_service(id);
                 }
             }
             SetToneSquelch { rx, tone } => self.state.rx[rx.index()].tone_sql = tone,
@@ -18537,8 +18588,12 @@ impl Engine {
     fn refresh_receive_path(&mut self) {
         let hd_unavailable =
             self.source.mode_unavailable(Mode::HdRadio).or_else(sdroxide_nrsc5::unavailable_reason);
-        if self.state.hd_radio_unavailable.as_deref() != hd_unavailable {
+        let cdr_unavailable = self.source.mode_unavailable(Mode::Cdr);
+        if self.state.hd_radio_unavailable.as_deref() != hd_unavailable
+            || self.state.cdr_unavailable.as_deref() != cdr_unavailable
+        {
             self.state.hd_radio_unavailable = hd_unavailable.map(str::to_string);
+            self.state.cdr_unavailable = cdr_unavailable.map(str::to_string);
             self.emit_state();
         }
         let mode = self.state.rx[0].mode;
@@ -18902,6 +18957,7 @@ impl Engine {
             .mode_unavailable(Mode::HdRadio)
             .or_else(sdroxide_nrsc5::unavailable_reason)
             .map(str::to_string);
+        self.state.cdr_unavailable = self.source.mode_unavailable(Mode::Cdr).map(str::to_string);
         self.caps.center_is_dial = self.source.center_is_dial();
         self.caps.cw_audio_keyed = self.source.cw_audio_keyed();
         self.caps.commands_squelch = self.source.commands_squelch();
@@ -19221,6 +19277,12 @@ impl Engine {
                 if variant_changed && rx.mode == Mode::HdRadio {
                     c.build_for_mode(&rx, dial);
                 }
+            }
+        }
+        if (dial - self.cdr_dial_hz).abs() > CDR_RETUNE_HZ {
+            self.cdr_dial_hz = dial;
+            if let Some(c) = self.main.as_mut() {
+                c.reset_cdr();
             }
         }
         if let Some(c) = self.main.as_mut() {
@@ -21541,6 +21603,13 @@ impl Engine {
         if self.state.rx[0].mode == Mode::HdRadio && !hd_radio_is_am(self.state.rx_freq_hz()) {
             return 0.0;
         }
+        // Nor does CDR, whose channel is wider still. Beside an FM programme its
+        // carriers start 100 kHz out, and with the channel to itself it leaves
+        // the one in the middle empty — which is where the spike lands
+        // (`a_spike_in_the_middle_does_no_harm` in `sdroxide-cdr`).
+        if self.state.rx[0].mode == Mode::Cdr {
+            return 0.0;
+        }
         let channel = self.main.as_ref().map(|c| c.channel_rate()).unwrap_or(48_000.0);
         (channel * 0.6).min(offset * 0.8)
     }
@@ -21839,7 +21908,8 @@ fn rig_mode_class(m: Mode) -> u8 {
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais
-        | Mode::HdRadio => 5,
+        | Mode::HdRadio
+        | Mode::Cdr => 5,
     }
 }
 

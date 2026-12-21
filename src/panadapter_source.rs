@@ -452,6 +452,9 @@ impl IqSource for PanadapterSource {
                 return Some("The attached panadapter receiver is too narrow for HD Radio");
             }
         }
+        if mode == Mode::Cdr && self.rx.sample_rate() < sdroxide_cdr::MIN_CHANNEL_RATE_HZ {
+            return Some("The attached panadapter receiver is too narrow for CDR");
+        }
         None
     }
 

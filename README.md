@@ -1,6 +1,22 @@
 # SDR Oxide
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/W7J0271P9Q)
 
+> **这不是 sdroxide 的官方版本。** 这里是官方 [sdroxide](https://github.com/dividebysandwich/sdroxide)
+> 1.8.1 加上 **CDR**（中国数字音频广播，GY/T 268）接收（2026-12-21 修改）。用法见
+> [说明书 2.24 节](docs/USER_MANUAL.md#224-cdr-china-digital-radio)。CDR 的问题请不要报告给
+> sdroxide 或 OnAir 的作者。
+>
+> **This is not an official release.** It is
+> [sdroxide](https://github.com/dividebysandwich/sdroxide) 1.8.1 with reception of
+> **CDR** (China Digital Radio, GY/T 268) added on 2026-12-21; see
+> [section 2.24 of the manual](docs/USER_MANUAL.md#224-cdr-china-digital-radio).
+> Please do not report problems with it to the authors of sdroxide or OnAir.
+>
+> The CDR decoder: Based on OnAir by Kristijonas Adomaitis - https://on-air.dev
+> (OnAir contributors: https://github.com/adswill/OnAir-SDR/blob/main/CONTRIBUTORS.md),
+> under the GPL v3 or later with the terms in
+> [ADDITIONAL-TERMS.md](crates/sdroxide-cdr/ADDITIONAL-TERMS.md).
+
 A PowerSDR/Thetis-style software-defined-radio transceiver client in Rust, with
 pluggable radio backends (**SoapySDR**, **OpenHPSDR**, **TCI**, **SmartSDR**, **Icom LAN**, **ELAD**, and **CAT**), an
 [egui](https://github.com/emilk/egui) GUI, and a cyberpunk theme. It runs as a **native desktop application** and, from the same
@@ -1285,6 +1301,14 @@ brew install pkg-config cmake autoconf automake libtool opus
   nrsc5 3.2.0 and upstream's current master. A library built with
   `-DUSE_FAAD2=OFF` finds stations but cannot play them, and the HD Radio
   window says that as well.
+- **onair_dra** is optional and a *runtime* dependency too. It is the DRA+
+  decoder that **CDR** needs for its sound; everything else of a CDR station is
+  received without it. sdroxide does not include it, because whether DRA+ is
+  covered by patents is not known. [OnAir SDR](https://github.com/adswill/OnAir-SDR)
+  has the build files for it (`tools/addons/dra`) and says more in its
+  `docs/CODECS.md`. The result, `onair_dra.dll`, `libonair_dra.so` or
+  `libonair_dra.dylib`, goes beside the executable, and `SDROXIDE_DRA_LIB` names
+  one anywhere else.
 
 For the **SoapySDR** backend you need its development libraries and the driver
 module(s) for your radio (e.g. `soapysdr`, `soapysdr-module-hackrf`,
@@ -1743,7 +1767,7 @@ way.
 | `--freq <HZ>` | Center frequency in Hz (default: where the last session was left; `14200000` on a first run). |
 | `--rate <HZ>` | Sample rate in Hz (default: from config). |
 | `--gain <DB>` | Overall RX gain in dB (default: hardware AGC / moderate). |
-| `--mode <MODE>` | Initial mode, case-insensitive: `LSB USB CW AM SAM NFM WFM DRM ADS-B VDL2 AIS DIGU DIGL DSB ISB SPEC FT8 FT4 FT2 JS8 WSPR PI4 MSK144 JT65 JT9 FST4 Q65 FSK441 PSK RTTY RTTY-FM PACKET PACKET-HF APRS SSTV SSTV-FM RIFP WEFAX NAVTEX ACARS OLIVIA THOR MT63 MFSK DOMINOEX CONTESTIA FSQ ATCHAT HELL RFPAINT RADE HFDL`, and `"HD RADIO"` (the one name with a space in it, so it needs the quotes). Default: the mode the last session was left in. |
+| `--mode <MODE>` | Initial mode, case-insensitive: `LSB USB CW AM SAM NFM WFM DRM CDR ADS-B VDL2 AIS DIGU DIGL DSB ISB SPEC FT8 FT4 FT2 JS8 WSPR PI4 MSK144 JT65 JT9 FST4 Q65 FSK441 PSK RTTY RTTY-FM PACKET PACKET-HF APRS SSTV SSTV-FM RIFP WEFAX NAVTEX ACARS OLIVIA THOR MT63 MFSK DOMINOEX CONTESTIA FSQ ATCHAT HELL RFPAINT RADE HFDL`, and `"HD RADIO"` (the one name with a space in it, so it needs the quotes). Default: the mode the last session was left in. |
 | `--antenna <NAME>` | RX antenna port, as the device names it (`LNAH`, `TX/RX`; see `--probe`). Default: the port the last session was left on. |
 | `--tx-antenna <NAME>` | TX antenna port, likewise (`BAND1`, `BAND2`). |
 | `--server` | Run as a server: HTTP web client + WebSocket streaming backend. |

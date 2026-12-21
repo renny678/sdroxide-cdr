@@ -2095,6 +2095,13 @@ topbar-drm-decoding-click-details = 正在解码 DRM——点击查看详情
 topbar-drm-click-decoder-s-state = DRM——点击查看解码器的状态
 topbar-hd-radio-decoding-click-details = 正在解码 HD Radio——点击查看详情
 topbar-hd-radio-click-decoder-s = HD Radio——点击查看解码器的状态
+topbar-cdr-click-decoder-s-state = CDR——点击查看解码器的状态
+topbar-cdr-unavailable = 当前的信号流无法接收 CDR——点击查看原因
+topbar-cdr-no-signal = CDR：没有信号——点击查看解码器的状态
+topbar-cdr-acquiring = CDR：正在读取信号——点击查看解码器的状态
+topbar-cdr-decoding-click-details = 正在解码 CDR——点击查看详情
+topbar-cdr-no-decoder = CDR：电台已经收到，但播放声音需要声音插件。点击查看插件放在哪里
+mode-tip-cdr = 中国数字音频广播 CDR（GY/T 268）；中国调频频段里的数字广播
 topbar-presets = 预设
 topbar-preset-right-click = 右键单击以更改此预设
 topbar-preset-edit = 编辑预设
@@ -2388,6 +2395,7 @@ topbar-drm-no-codec = DRM：{ $summary } — 已锁定，但其 { $codec } 音�
 topbar-drm-state = DRM：{ $summary } — 点击查看解码器的状态
 topbar-hd-hover = HD Radio：{ $station }。点击查看此广播的详细信息
 topbar-hd-state = HD Radio：{ $summary } — 点击查看解码器的状态
+topbar-cdr-hover = CDR：{ $station }。点击查看此广播的详细信息
 topbar-binaural-preset = 每只耳朵 { $preset } — { $lo } … { $hi } Hz，两个边带
 topbar-nr-hover =
     降噪：{ $strength } — { $engine }
@@ -4392,6 +4400,38 @@ hd-psmi = PSMI
 hd-primary-service-mode-indicator-which = 主服务模式指示器：电台正在发射的是哪一种调频混合服务模式。
 hd-programme = 节目
 hd-restricted-access = {" "}——受限访问
+
+## cdr（src/app/cdr.rs）
+
+cdr-title = CDR——中国数字音频广播
+cdr-waiting-receiver = 正在等待接收机……
+cdr-not-cdr-set-mode = 不在 CDR 模式。请把模式设为 CDR，再调到发射 CDR 的中国电台的频率。
+cdr-no-signal = 这里没有 CDR 信号。频率要对准频道的正中：有调频节目时对准调频节目的载波，没有时对准数字信号的中间。中国调频频段里只有一部分电台发射 CDR，找到信号需要几秒钟。
+cdr-stage-signal = 信号
+    .hint = 已经找到 CDR 信号，正在跟踪
+cdr-stage-parameters = 参数
+    .hint = 已经读到电台的发射参数
+cdr-stage-programmes = 节目
+    .hint = 已经读到电台的节目列表
+cdr-stage-sound = 声音
+    .hint = 节目正在播放
+cdr-no-decoder = 除了声音，其他内容都能接收。CDR 的声音用 DRA+ 编码，sdroxide 没有它的解码器：请把声音插件放到接收机所在电脑的这个位置，几秒钟后就会出声——{ $path }
+cdr-bad-decoder = 声音插件不能用：{ $why }
+cdr-unsupported = 这个电台用了本解码器不支持的标准选项，所以读不出它的节目。
+cdr-programme = 节目 { $n }
+    .hint = 收听这个节目——它在电台列表里的编号是 { $id }
+cdr-data-service = 数据 { $id }
+cdr-snr-hint = 数据载波上的信噪比。
+cdr-errors = 错误
+    .hint = 最近 640 毫秒里纠正不了的数据块数，后面是数据块总数。只要不是 0，声音就会断断续续。
+cdr-offset = 频偏
+    .hint = 电台偏离当前频率多少。如果每个电台都偏得一样，说明是接收机的参考频率不准，不是电台的问题。
+cdr-clock = 时钟
+    .hint = 接收机的采样时钟比电台的快多少。
+cdr-mode = 模式
+    .hint = 传输模式和频谱模式。频谱模式 1 和 2 只有数字信号；9、10、22 和 23 在调频节目的两旁。
+cdr-coding = 编码
+    .hint = 数据排得有多密，以及其中多少是有效数据。其余的用来纠错。
 
 ## 频段（src/app/bands.rs）
 

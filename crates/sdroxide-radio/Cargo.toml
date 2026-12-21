@@ -23,6 +23,9 @@ sdroxide-drm.workspace = true
 # HD Radio reception, through the libnrsc5 installed on the machine — found at
 # run time, nothing linked (issue #488).
 sdroxide-nrsc5.workspace = true
+# CDR reception, China's digital radio in the FM band. Its decoder runs a thread
+# and looks for its sound codec with dlopen, so it is native-only as well.
+sdroxide-cdr.workspace = true
 num-complex.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

@@ -145,6 +145,24 @@ pub trait Demodulator: Send {
 
     /// Decode a different programme of the HD Radio multiplex, 0-based.
     fn set_hd_program(&mut self, _program: u8) {}
+
+    /// What the CDR decoder has made of the multiplex since this was last
+    /// called, or `None` from a demod that is not decoding CDR — and from the
+    /// CDR one whenever nothing has moved.
+    ///
+    /// The same arrangement as [`Self::take_drm`]: the CDR demodulator lives
+    /// in `sdroxide-cdr`, which decodes on a thread of its own and loads its
+    /// sound decoder at run time, so only the snapshot type is shared.
+    fn take_cdr(&mut self) -> Option<sdroxide_types::CdrStatus> {
+        None
+    }
+
+    /// Re-acquire the CDR transmission from scratch. Like [`Self::reset_rds`],
+    /// the demod cannot see a retune for itself.
+    fn reset_cdr(&mut self) {}
+
+    /// Listen to a different service of the CDR multiplex, by its identifier.
+    fn set_cdr_service(&mut self, _id: u16) {}
 }
 
 /// The channel rate a mode's demodulator wants from the DDC.
@@ -180,6 +198,14 @@ pub fn channel_target_at(mode: Mode, dial_hz: f64) -> f64 {
         // enough that the DDC's anti-alias filter passes both sidebands, so a
         // little over the occupied bandwidth.
         Mode::HdRadio => 744_187.5,
+        // The widest CDR signal reaches ±248 kHz, and its decoder resamples to
+        // a fixed rate of its own (816 kS/s) like HD Radio's. What decides the
+        // figure is the DDC's last filter, whose corner sits at 0.45 of the
+        // rate it leaves at and rolls off gently before it: aiming at 1.1 MS/s
+        // keeps the outermost carriers within a quarter of a dB of the middle
+        // ones at every device rate, where aiming at 816 kS/s would take 3 dB
+        // off them at some.
+        Mode::Cdr => 1_100_000.0,
         _ => 48_000.0,
     }
 }
@@ -277,8 +303,9 @@ pub fn make_demod(mode: Mode, channel_rate: f64) -> Option<Box<dyn Demodulator>>
         // this crate — see `Demodulator::take_drm`. The engine builds
         // `sdroxide_drm::DrmDemod` itself; reaching here means it forgot to,
         // and the mode is silent rather than wrong. HD Radio is the same
-        // arrangement with `sdroxide_nrsc5::HdDemod` and `take_hd_radio`.
-        Mode::Drm | Mode::HdRadio => None,
+        // arrangement with `sdroxide_nrsc5::HdDemod` and `take_hd_radio`, and
+        // CDR with `sdroxide_cdr::CdrDemod` and `take_cdr`.
+        Mode::Drm | Mode::HdRadio | Mode::Cdr => None,
         // ADS-B produces no audio at all: it is 1 Mbit/s pulse-position
         // modulation two megahertz wide, decoded off the raw I/Q by an engine
         // lane of its own. There is nothing for this chain to demodulate, and a
@@ -1922,5 +1949,47 @@ mod tests {
         // Every other mode ignores the dial.
         assert_eq!(channel_target_at(Mode::Wfm, 1_650_000.0), 256_000.0);
         assert_eq!(channel_target_at(Mode::Usb, 1_650_000.0), 48_000.0);
+    }
+
+    /// The outermost carriers of the widest CDR signal, ±248 kHz, come through
+    /// the down-converter as strong as the ones in the middle, whatever rate
+    /// the radio runs at.
+    #[test]
+    fn a_cdr_channel_is_flat_to_its_edges_at_every_device_rate() {
+        for in_rate in [
+            768_000.0,
+            1_000_000.0,
+            1_250_000.0,
+            1_536_000.0,
+            1_800_000.0,
+            2_000_000.0,
+            2_048_000.0,
+            2_400_000.0,
+            3_000_000.0,
+            5_000_000.0,
+            8_000_000.0,
+            10_000_000.0,
+        ] {
+            let level = |hz: f64| {
+                let mut ddc = crate::Ddc::new(in_rate, channel_target(Mode::Cdr));
+                let n = (in_rate * 0.01) as usize;
+                let step = std::f64::consts::TAU * hz / in_rate;
+                let iq: Vec<Complex32> = (0..n)
+                    .map(|i| {
+                        let (im, re) = (step * i as f64).sin_cos();
+                        Complex32::new(re as f32, im as f32)
+                    })
+                    .collect();
+                let mut out = Vec::new();
+                ddc.process(&iq, &mut out);
+                let settled = &out[out.len() / 2..];
+                let power = settled.iter().map(|z| f64::from(z.norm_sqr())).sum::<f64>();
+                10.0 * (power / settled.len() as f64).log10()
+            };
+            for hz in [-248_300.0, 248_300.0] {
+                let droop = level(0.0) - level(hz);
+                assert!(droop < 0.3, "{in_rate} S/s: {hz} Hz is {droop:.2} dB down");
+            }
+        }
     }
 }

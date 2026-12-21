@@ -26,6 +26,7 @@ pub(in crate::app) mod alerts;
 mod amp;
 pub(in crate::app) mod awards;
 pub(in crate::app) mod bands;
+pub(in crate::app) mod cdr;
 pub(in crate::app) mod checkup;
 pub(in crate::app) mod drm;
 mod duo_power;
@@ -501,6 +502,10 @@ pub struct SdroxideApp {
     /// Lower and upper sideband MER over the last minute, as (lower, upper)
     /// dB pairs, accumulated here from the status stream rather than sent.
     hd_history: std::collections::VecDeque<(f32, f32)>,
+    /// The CDR window's open state, and the latest snapshot from the decoder.
+    /// A whole snapshot each time, like DRM.
+    show_cdr: bool,
+    cdr: Option<sdroxide_types::CdrStatus>,
     /// Which half of the RDS window is showing.
     rds_tab: rds::RdsTab,
     /// The station picture from the engine's RDS decoder, minus the group log —
@@ -1854,6 +1859,8 @@ impl SdroxideApp {
             show_hd: false,
             hd: None,
             hd_history: std::collections::VecDeque::new(),
+            show_cdr: false,
+            cdr: None,
             rds_tab: rds::RdsTab::default(),
             rds: None,
             rds_log: std::collections::VecDeque::new(),

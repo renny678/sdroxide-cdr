@@ -101,8 +101,8 @@ pub fn make_modulator(mode: Mode, rate: f64, passband: (f32, f32)) -> Option<Box
         // (`Engine::tx_block_digi`).
         // DRM joins them for a plainer reason than CW's: it is a broadcast
         // system. There is no amateur DRM transmission to make, and a
-        // receiver that could key one has no business doing so. HD Radio is
-        // the same — a broadcast system, receive only.
+        // receiver that could key one has no business doing so. HD Radio and
+        // CDR are the same — broadcast systems, receive only.
         // PI4 is receive only here — a decoder for a beacon network's
         // signal, not a beacon implementation (see `Mode::Pi4`'s own doc
         // comment) — so like ACARS and ISB it has no modulator to transmit
@@ -121,6 +121,7 @@ pub fn make_modulator(mode: Mode, rate: f64, passband: (f32, f32)) -> Option<Box
         | Mode::Spec
         | Mode::Drm
         | Mode::HdRadio
+        | Mode::Cdr
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais

@@ -1392,4 +1392,18 @@ pub enum Command {
         width_hz: Option<f32>,
         gain_db: Option<f32>,
     },
+
+    /// Listen to a different service of the CDR multiplex, by its identifier
+    /// ([`crate::CdrService::id`]).
+    ///
+    /// One transmission carries several programmes, and the receiver starts on
+    /// the first that has sound. A service the multiplex does not list, or one
+    /// without sound, is ignored: the click came from a client that has not
+    /// seen the tables change, and doing nothing is better than landing
+    /// somewhere else — the same rule as [`Command::SetHdProgram`].
+    ///
+    /// Appended for the usual reason — postcard numbers variants by position.
+    SetCdrService {
+        id: u16,
+    },
 }

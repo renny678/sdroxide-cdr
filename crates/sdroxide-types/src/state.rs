@@ -840,6 +840,15 @@ pub struct RadioState {
     /// position.
     #[serde(default)]
     pub pa_enable: Option<bool>,
+    /// Why CDR reception is not available at this station, or `None` when it
+    /// is. The decoder is part of the program, so unlike
+    /// [`Self::hd_radio_unavailable`] this is only ever about the radio: one
+    /// that hands over finished audio, or a channel narrower than the signal.
+    /// A station without the add-on that plays CDR's sound still receives
+    /// everything else and says so in the CDR window ([`crate::CdrSound`]).
+    /// Appended last: postcard numbers fields by position.
+    #[serde(default)]
+    pub cdr_unavailable: Option<String>,
 }
 
 /// Where a radio's built-in antenna tuner stands, as the radio reports it.
@@ -952,17 +961,19 @@ impl Default for RadioState {
             sonde: crate::SondeSettings::default(),
             hfdl_outputs: crate::HfdlOutputs::default(),
             pa_enable: None,
+            cdr_unavailable: None,
         }
     }
 }
 
 impl RadioState {
     /// Why `mode` cannot be used at this station, or `None` when it can — the
-    /// sentence a greyed-out mode shows. Only HD Radio can be missing today:
-    /// see [`Self::hd_radio_unavailable`].
+    /// sentence a greyed-out mode shows. Only HD Radio and CDR can be missing:
+    /// see [`Self::hd_radio_unavailable`] and [`Self::cdr_unavailable`].
     pub fn mode_unavailable(&self, mode: Mode) -> Option<&str> {
         match mode {
             Mode::HdRadio => self.hd_radio_unavailable.as_deref(),
+            Mode::Cdr => self.cdr_unavailable.as_deref(),
             _ => None,
         }
     }

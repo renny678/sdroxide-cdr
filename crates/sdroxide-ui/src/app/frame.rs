@@ -1078,6 +1078,7 @@ impl eframe::App for SdroxideApp {
         self.rds_window(&ctx);
         self.drm_window(&ctx, &mut cmds);
         self.hd_window(&ctx, &mut cmds);
+        self.cdr_window(&ctx, &mut cmds);
         self.voice_window(&ctx, &mut cmds);
         self.tx_audio_window(&ctx, &mut cmds);
         self.tx_window(&ctx, &mut cmds);
@@ -2033,6 +2034,7 @@ impl SdroxideApp {
                 RadioEvent::Rds(d) => self.on_rds(d),
                 RadioEvent::Drm(d) => self.on_drm(d),
                 RadioEvent::HdRadio(d) => self.on_hd(d),
+                RadioEvent::Cdr(d) => self.cdr = Some(d),
                 // A whole-table snapshot, so it replaces rather than merges: the
                 // engine's table is authoritative and already carries the history
                 // — first heard, times heard — that a merge here would be

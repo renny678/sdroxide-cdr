@@ -170,6 +170,7 @@ impl<'a> Speaker<'a> {
             Mode::Q65 => "Q sixty five",
             Mode::Drm => "D R M",
             Mode::HdRadio => "H D radio",
+            Mode::Cdr => "C D R",
             Mode::Adsb => "A D S B",
             // Spelt out like every other number in this table — "F T eight",
             // "J S eight". A bare digit is not something the phonemizer can

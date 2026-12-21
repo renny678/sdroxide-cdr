@@ -1061,8 +1061,13 @@ impl IcomNetSource {
 
 impl IqSource for IcomNetSource {
     fn mode_unavailable(&self, mode: Mode) -> Option<&'static str> {
-        (mode == Mode::HdRadio)
-            .then_some("Icom LAN provides only AF or a 12 kHz IF; HD Radio requires wideband I/Q")
+        match mode {
+            Mode::HdRadio => {
+                Some("Icom LAN provides only AF or a 12 kHz IF; HD Radio requires wideband I/Q")
+            }
+            Mode::Cdr => Some("Icom LAN provides only AF or a 12 kHz IF; CDR requires wideband I/Q"),
+            _ => None,
+        }
     }
 
     fn prepare_receive_mode(&mut self, mode: Mode) -> Result<Option<bool>> {
@@ -1790,6 +1795,8 @@ mod tests {
         assert_eq!(c.rx_source, IcomRxSource::If12k);
         assert!(if_src.mode_unavailable(Mode::HdRadio).unwrap().contains("wideband I/Q"));
         assert!(af_src.mode_unavailable(Mode::HdRadio).is_some());
+        assert!(if_src.mode_unavailable(Mode::Cdr).unwrap().contains("wideband I/Q"));
+        assert!(af_src.mode_unavailable(Mode::Cdr).is_some());
         assert!(af_src.mode_unavailable(Mode::Wfm).is_none());
     }
 
@@ -2115,13 +2122,14 @@ mod tests {
             }
         }
 
-        for (rate, frequency, hd_allowed) in [
-            (24_000.0, 100_000_000.0, false),
-            (399_999.0, 100_000_000.0, false),
-            (400_000.0, 100_000_000.0, true),
-            (2_000_000.0, 100_000_000.0, true),
-            (29_999.0, 1_000_000.0, false),
-            (30_000.0, 1_000_000.0, true),
+        for (rate, frequency, hd_allowed, cdr_allowed) in [
+            (24_000.0, 100_000_000.0, false, false),
+            (399_999.0, 100_000_000.0, false, false),
+            (400_000.0, 100_000_000.0, true, false),
+            (512_000.0, 100_000_000.0, true, true),
+            (2_000_000.0, 100_000_000.0, true, true),
+            (29_999.0, 1_000_000.0, false, false),
+            (30_000.0, 1_000_000.0, true, false),
         ] {
             let sim = Sim::start(SimOptions { scope: false, ..Default::default() }).unwrap();
             let mut c = cfg(&sim);
@@ -2142,6 +2150,7 @@ mod tests {
                 Some(Mode::Usb),
             );
             assert_eq!(paired.mode_unavailable(Mode::HdRadio).is_none(), hd_allowed);
+            assert_eq!(paired.mode_unavailable(Mode::Cdr).is_none(), cdr_allowed);
             for mode in [Mode::Wfm, Mode::HdRadio] {
                 assert_eq!(paired.prepare_receive_mode(mode).unwrap(), None);
                 paired.set_control_mode(mode).unwrap();

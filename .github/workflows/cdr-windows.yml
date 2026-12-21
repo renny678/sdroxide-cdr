@@ -1,0 +1,136 @@
+name: CDR for Windows
+
+# The Windows program with the CDR mode: release.yml's `windows-x86_64 (cat)`
+# build, on its own and by hand. The result is the run's artifact; nothing is
+# released.
+on:
+  push:
+    branches: ['windows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  # As in release.yml, like everything below that is pinned.
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  # `sdroxide --version` and the About box say this is not the 1.8.1 release.
+  stamp:
+    runs-on: ubuntu-24.04
+    outputs:
+      stamp: ${{ steps.stamp.outputs.stamp }}
+    steps:
+      - id: stamp
+        run: echo "stamp=cdr.$(date -u +%Y%m%d).${GITHUB_SHA::7}" | tee -a "$GITHUB_OUTPUT"
+
+  web:
+    name: web client (wasm)
+    needs: stamp
+    runs-on: ubuntu-24.04
+    env:
+      SDROXIDE_BUILD: ${{ needs.stamp.outputs.stamp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: web-dist
+          cache-on-failure: true
+      - name: Reproducible build settings
+        run: packaging/reproducible-env.sh >> "$GITHUB_ENV"
+      - name: Install trunk
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            -o trunk.tar.gz
+          echo "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b  trunk.tar.gz" | sha256sum -c -
+          tar -xzf trunk.tar.gz -C "$HOME/.local/bin"
+          rm trunk.tar.gz
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build web client
+        working-directory: crates/sdroxide-web
+        run: trunk build --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: crates/sdroxide-web/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    name: windows-x86_64
+    needs: [stamp, web]
+    runs-on: windows-2025
+    env:
+      SDROXIDE_BUILD: ${{ needs.stamp.outputs.stamp }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-windows-build
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-x86_64-cat
+          cache-on-failure: true
+      - name: Reproducible build settings
+        run: packaging/reproducible-env.sh >> "$GITHUB_ENV"
+      - name: Fetch web client
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: crates/sdroxide-web/dist
+      - name: Fetch the Opus model
+        run: packaging/fetch-opus-model.sh "$RUNNER_TEMP/opus-model"
+      - name: Build
+        run: cargo build --release --locked -p sdroxide --no-default-features --features embed-web,rtl433,voili
+      # What a machine without MSYS2 does not have, as in release.yml.
+      - name: Check for MinGW runtime DLLs
+        run: |
+          dlls="$(objdump -p "target/$CARGO_BUILD_TARGET/release/sdroxide.exe" | grep -i "DLL Name:" | sort -u)"
+          echo "$dlls"
+          if echo "$dlls" | grep -Ei "(libstdc\+\+|libgcc_s|libwinpthread|zlib1)" > /dev/null; then
+            echo "::error::sdroxide.exe still needs a MinGW runtime DLL beside it"
+            exit 1
+          fi
+      - name: Package
+        run: |
+          out=stage/sdroxide-cdr
+          mkdir -p "$out/voices"
+          strip "target/$CARGO_BUILD_TARGET/release/sdroxide.exe" -o "$out/sdroxide.exe"
+          "$out/sdroxide.exe" --version
+          cp LICENSE "$out/LICENSE.txt"
+          cp crates/sdroxide-cdr/ADDITIONAL-TERMS.md "$out/LICENSE-cdr-additional-terms.md"
+          cp crates/sdroxide-rx888/firmware/LICENSE.txt "$out/LICENSE-rx888-firmware.txt"
+          cp crates/sdroxide-speech/assets/LICENSE-cmudict.txt "$out/"
+          cp crates/sdroxide-deepcw/LICENSE "$out/LICENSE-deepcw.txt"
+          cp assets/voices/en_US-hfc_female-medium.onnx \
+             assets/voices/en_US-hfc_female-medium.onnx.json \
+             assets/voices/en_US-hfc_female-medium.MODEL_CARD "$out/voices/"
+          cp assets/voices/LICENSE-voice.txt "$out/"
+          sed -e "s|@VERSION@|$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)-$SDROXIDE_BUILD|" \
+              -e "s|@SOURCE@|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA|" \
+              packaging/windows/README-cdr.txt | sed 's/$/\r/' > "$out/README.txt"
+          cat "$out/README.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdroxide-cdr-windows-x86_64
+          path: stage
+          if-no-files-found: error

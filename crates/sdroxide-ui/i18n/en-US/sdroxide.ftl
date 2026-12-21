@@ -2229,6 +2229,12 @@ topbar-drm-decoding-click-details = DRM is decoding — click for the details
 topbar-drm-click-decoder-s-state = DRM — click for the decoder's state
 topbar-hd-radio-decoding-click-details = HD Radio is decoding — click for the details
 topbar-hd-radio-click-decoder-s = HD Radio — click for the decoder's state
+topbar-cdr-click-decoder-s-state = CDR — click for the decoder's state
+topbar-cdr-unavailable = CDR cannot be received from this stream — click for the reason
+topbar-cdr-no-signal = CDR: no signal — click for the decoder's state
+topbar-cdr-acquiring = CDR: reading a signal — click for the decoder's state
+topbar-cdr-decoding-click-details = CDR is decoding — click for the details
+topbar-cdr-no-decoder = CDR: the station is coming in, but its sound needs an add-on. Click to see where it goes
 topbar-presets = PRESETS
 topbar-preset-right-click = Right-click to change this preset
 topbar-preset-edit = EDIT PRESET
@@ -2472,6 +2478,7 @@ mode-tip-nfm = Narrow FM; repeaters, PMR, CB, VHF/UHF
 mode-tip-wfm = Wide FM; FM broadcast with RDS
 mode-tip-drm = Digital Radio Mondiale; digital broadcast on LW, MW, SW
 mode-tip-hdradio = HD Radio (NRSC-5); digital sidebands of US FM broadcast
+mode-tip-cdr = China Digital Radio (GY/T 268); digital broadcast in China's FM band
 mode-tip-digu = Upper sideband, flat audio; for external digital-mode software
 mode-tip-digl = Lower sideband, flat audio; for external digital-mode software
 mode-tip-dsb = Double sideband, carrier suppressed
@@ -2625,6 +2632,7 @@ topbar-drm-no-codec = DRM: { $summary } — locked, but its { $codec } audio can
 topbar-drm-state = DRM: { $summary } — click for the decoder's state
 topbar-hd-hover = HD Radio: { $station }. Click for the broadcast's details
 topbar-hd-state = HD Radio: { $summary } — click for the decoder's state
+topbar-cdr-hover = CDR: { $station }. Click for the broadcast's details
 topbar-binaural-preset = { $preset } in each ear — { $lo } … { $hi } Hz, both sidebands
 topbar-nr-hover =
     Noise reduction: { $strength } — { $engine }
@@ -4948,6 +4956,38 @@ hd-psmi = PSMI
 hd-primary-service-mode-indicator-which = Primary Service Mode Indicator: which of the FM hybrid service modes the station is transmitting.
 hd-programme = PROGRAMME
 hd-restricted-access = {" "}— restricted access
+
+## cdr (src/app/cdr.rs)
+
+cdr-title = CDR — China Digital Radio
+cdr-waiting-receiver = waiting for the receiver…
+cdr-not-cdr-set-mode = Not in CDR. Set the mode to CDR and tune to a station in China that sends it.
+cdr-no-signal = No CDR signal here. The dial goes on the middle of the channel: on the carrier of the FM programme where there is one, and on the middle of the digital signal where there is none. Only some stations in China's FM band send CDR, and finding the signal takes a few seconds.
+cdr-stage-signal = SIGNAL
+    .hint = A CDR signal has been found and is being followed
+cdr-stage-parameters = PARAMETERS
+    .hint = The station has said how it sends
+cdr-stage-programmes = PROGRAMMES
+    .hint = The list of the station's programmes has been read
+cdr-stage-sound = SOUND
+    .hint = The programme is playing
+cdr-no-decoder = Everything can be received but the sound. CDR codes it with DRA+, which sdroxide has no decoder for: put the sound add-on here, on the computer the radio is attached to, and it plays within seconds — { $path }
+cdr-bad-decoder = The sound add-on cannot be used: { $why }
+cdr-unsupported = The station uses an option of the standard this decoder does not have, so its programmes cannot be read.
+cdr-programme = Programme { $n }
+    .hint = Listen to this programme — number { $id } in the station's list
+cdr-data-service = Data { $id }
+cdr-snr-hint = Signal to noise ratio on the data carriers.
+cdr-errors = ERRORS
+    .hint = Blocks of data that could not be corrected, out of all in the last 640 ms. The sound breaks up when there are any.
+cdr-offset = OFFSET
+    .hint = How far the station is from the dial. The same on every station means the receiver's reference is off, not the broadcast.
+cdr-clock = CLOCK
+    .hint = How fast the radio's sample clock runs against the station's.
+cdr-mode = MODE
+    .hint = Transmission mode and spectrum mode. Spectrum modes 1 and 2 are digital only; 9, 10, 22 and 23 sit beside an FM programme.
+cdr-coding = CODING
+    .hint = How densely the data is packed, and how much of it is payload. The rest corrects errors.
 
 ## bands (src/app/bands.rs)
 
