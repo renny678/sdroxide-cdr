@@ -1,0 +1,61 @@
+name: Compare before and after
+on:
+  push:
+    branches: ['ci/compare']
+permissions:
+  contents: read
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  RUST_TOOLCHAIN: "1.98.1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 0
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config cmake autoconf automake libtool libclang-dev
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - run: packaging/fetch-opus-model.sh "$RUNNER_TEMP/opus-model"
+      - name: Build both
+        run: |
+          cp -r . ../before
+          git -C ../before checkout -q 1f0a49a1
+          git checkout -q c64c49a4
+          T="--test skim_window --test a_rig_with_two_vfos_is_told_which_one --test digi_tx_level_persist"
+          (cd ../before && cargo test --locked -p sdroxide-radio --no-default-features $T --no-run 2>&1 | tee /tmp/before.txt | tail -4)
+          cargo test --locked -p sdroxide-radio --no-default-features $T --no-run 2>&1 | tee /tmp/after.txt | tail -4
+      - name: Run them in turn
+        run: |
+          lscpu | grep "Model name"
+          bins() { grep -o 'target/debug/deps/[^)]*' "/tmp/$1.txt"; }
+          root_after=$PWD; root_before=$(realpath ../before)
+          round() {
+            for v in before after; do
+              r="root_$v"; cd "${!r}/crates/sdroxide-radio"
+              for b in $(bins $v); do
+                s=$(date +%s%N)
+                if "${!r}/$b" > /tmp/out.txt 2>&1; then w=ok; else w=FAIL; fi
+                echo "RESULT $1 $v $(basename "$b" | sed 's/-[0-9a-f]*$//') $w $(( ($(date +%s%N) - s) / 1000000 ))ms"
+              done
+              cd "$root_after"
+            done
+          }
+          for i in 1 2 3 4 5; do round quiet; done
+          for i in $(seq $((2 * $(nproc)))); do (while :; do :; done) & done
+          for i in 1 2 3; do round loaded; done
+          kill $(jobs -p) || true
