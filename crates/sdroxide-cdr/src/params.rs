@@ -359,6 +359,19 @@ mod tests {
         assert!(half_carriers(1, false, half(0, true), false).is_empty());
     }
 
+    /// The width the window and the panadapter show is that of the standard.
+    #[test]
+    fn the_status_knows_how_wide_a_station_is() {
+        for sm in &SPECTRUM_MODES {
+            let status = sdroxide_types::CdrStatus {
+                sys_info: true,
+                spectrum_mode: sm.index,
+                ..Default::default()
+            };
+            assert_eq!(status.half_width_hz(), Some(f32::from(sm.outer_khz) * 1e3), "{}", sm.index);
+        }
+    }
+
     /// Nothing reaches further out than the channel the receiver asks for.
     #[test]
     fn no_spectrum_mode_reaches_past_the_channel() {

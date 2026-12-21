@@ -10,6 +10,9 @@
 //! * the sound for a block is not made from that block's samples. CDR sends it
 //!   in lumps of 640 ms and spreads them over up to 2.56 s, so what comes back
 //!   now was transmitted that long ago;
+//! * the analogue programme beside the digital signal is one of those there are
+//!   to listen to, and the one a new station starts with (see
+//!   `src/analogue.rs`);
 //! * decoding is far too much for the receive chain's thread, and comes in
 //!   bursts at that. So it runs on a thread of its own (see `src/worker.rs`):
 //!   this side queues channel I/Q for it and plays back what it has decoded.
@@ -21,7 +24,9 @@ use sdroxide_dsp::Demodulator;
 use sdroxide_types::{CdrSound, CdrStatus};
 use tracing::{debug, warn};
 
+use crate::analogue::Analogue;
 use crate::audio::AUDIO_RATE;
+use crate::params::SpectrumMode;
 use crate::worker::Worker;
 
 /// The narrowest channel the widest CDR signal fits in, in samples per second:
@@ -34,6 +39,17 @@ pub struct CdrDemod {
     /// `None` when the decoder could not start — the mode then behaves as a
     /// silent receiver rather than taking the radio down.
     worker: Option<Worker>,
+    /// The FM programme in the middle of the channel. There when `worker` is.
+    analogue: Option<Analogue>,
+    /// The operator's choice: the analogue programme, or a digital one. `None`
+    /// until there has been one for this station.
+    picked_analogue: Option<bool>,
+    /// The station is one with an analogue programme, or one without, by its own
+    /// word. `None` until it has given it.
+    beside_fm: Option<bool>,
+    /// Whether there was an analogue programme, and whether it was the one
+    /// listened to, when the status was last taken.
+    told: (bool, bool),
     channel_rate: f64,
 
     /// The side, `(L - R) / 2`, of the block being played, for the stereo
@@ -80,7 +96,11 @@ impl CdrDemod {
         };
         let idle_status = worker.is_none().then(|| CdrStatus { unavailable, ..Default::default() });
         CdrDemod {
+            analogue: worker.is_some().then(|| Analogue::new(channel_rate)),
             worker,
+            picked_analogue: None,
+            beside_fm: None,
+            told: (false, false),
             channel_rate,
             side: Vec::new(),
             power: 0.0,
@@ -92,18 +112,45 @@ impl CdrDemod {
     /// Search again from scratch. The demod cannot see a retune — the DDC ahead
     /// of it absorbs that — so the engine says.
     ///
-    /// The service goes back to the first with sound: the one picked belonged to
-    /// the station tuned away from. Reset here rather than on the decoder
+    /// What is listened to goes back to the analogue programme, or the first
+    /// service with sound where there is none: the one picked belonged to the
+    /// station tuned away from. Reset here rather than on the decoder
     /// thread, so a service picked straight after the retune is not undone when
     /// the thread gets round to restarting.
     pub fn restart(&mut self) {
         self.frame_debt = 0.0;
+        self.picked_analogue = None;
+        self.beside_fm = None;
+        if let Some(analogue) = self.analogue.as_mut() {
+            analogue.restart();
+        }
         let Some(w) = self.worker.as_ref() else { return };
         let mut listening = w.shared.listening();
         listening.switch_to(None);
         listening.restart = true;
         *w.shared.status() = CdrStatus::default();
         w.shared.status_dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// There is an analogue programme: the station says so, or, until it has
+    /// been read, there is an FM carrier.
+    fn has_analogue(&self) -> bool {
+        self.beside_fm.unwrap_or_else(|| self.analogue.as_ref().is_some_and(Analogue::on_the_air))
+    }
+
+    /// It is the one to listen to: picked, or there and nothing else picked. It
+    /// plays at once, where the digital ones take seconds. A digital programme
+    /// that fails is not replaced by it, for it may be another programme.
+    fn on_analogue(&self) -> bool {
+        self.picked_analogue.unwrap_or_else(|| self.has_analogue())
+    }
+
+    /// Listen to the analogue programme, if there is one. The digital ones are
+    /// decoded all the same.
+    pub fn select_analogue(&mut self) {
+        if self.has_analogue() {
+            self.picked_analogue = Some(true);
+        }
     }
 
     /// Listen to another service of the multiplex, by its identifier. Sound of
@@ -118,7 +165,10 @@ impl CdrDemod {
         let mut status = w.shared.status();
         if !status.services.iter().any(|s| s.id == id && s.audio) {
             debug!(id, "ignored a CDR service the multiplex does not carry");
-        } else if status.service != Some(id) {
+            return;
+        }
+        self.picked_analogue = Some(false);
+        if status.service != Some(id) {
             // Shown at once; the decoder thread will say the same.
             status.service = Some(id);
             listening.switch_to(Some(id));
@@ -151,10 +201,19 @@ impl Demodulator for CdrDemod {
         }
         self.power = iq.iter().map(|z| z.norm_sqr()).sum::<f32>() / iq.len() as f32;
 
-        let Some(worker) = self.worker.as_mut() else {
+        if let Some(worker) = &self.worker {
+            let status = worker.shared.status();
+            if status.sys_info {
+                let mode = SpectrumMode::get(status.spectrum_mode);
+                self.beside_fm = Some(mode.is_some_and(|m| m.inner_khz > 0));
+            }
+        }
+        let on_analogue = self.on_analogue();
+        let (Some(worker), Some(analogue)) = (&mut self.worker, &mut self.analogue) else {
             return;
         };
         worker.push(iq);
+        analogue.process(iq);
 
         // How much sound this block is worth in real time. The decoder's output
         // is paced by the broadcast, so this keeps the two clocks together
@@ -163,7 +222,9 @@ impl Demodulator for CdrDemod {
         let want = self.frame_debt as usize;
         self.frame_debt -= want as f64;
         if want > 0 {
+            let from = out.len();
             worker.shared.listening().playback.play(want, out, &mut self.side);
+            analogue.mix_into(on_analogue, &mut out[from..], &mut self.side);
         }
     }
 
@@ -176,7 +237,14 @@ impl Demodulator for CdrDemod {
         AUDIO_RATE
     }
 
+    /// Of the analogue programme where there is one: the channel is wide enough
+    /// to hold some of the next station, which says nothing of this one.
     fn power_dbfs(&self) -> f32 {
+        if self.has_analogue()
+            && let Some(analogue) = &self.analogue
+        {
+            return analogue.power_dbfs();
+        }
         if self.power <= 1e-20 { -200.0 } else { 10.0 * self.power.log10() }
     }
 
@@ -190,7 +258,17 @@ impl Demodulator for CdrDemod {
         true
     }
 
+    /// Of the analogue programme only: a digital one is what the station made it.
+    fn set_stereo_enabled(&mut self, on: bool) {
+        if let Some(analogue) = &mut self.analogue {
+            analogue.set_stereo_enabled(on);
+        }
+    }
+
     fn stereo_locked(&self) -> bool {
+        if self.on_analogue() {
+            return self.analogue.as_ref().is_some_and(Analogue::stereo);
+        }
         self.worker.as_ref().is_some_and(|w| {
             w.shared.listening().stereo && w.shared.status().sound == CdrSound::Playing
         })
@@ -204,14 +282,21 @@ impl Demodulator for CdrDemod {
         self.select_service(id);
     }
 
+    fn set_cdr_analogue(&mut self) {
+        self.select_analogue();
+    }
+
     fn take_cdr(&mut self) -> Option<CdrStatus> {
         let Some(w) = self.worker.as_ref() else {
             return self.idle_status.take();
         };
-        if !w.shared.status_dirty.swap(false, Ordering::Relaxed) {
+        let now = (self.has_analogue(), self.on_analogue());
+        let moved = std::mem::replace(&mut self.told, now) != now;
+        if !w.shared.status_dirty.swap(false, Ordering::Relaxed) && !moved {
             return None;
         }
-        Some(w.shared.status().clone())
+        let (analogue, on_analogue) = now;
+        Some(CdrStatus { analogue, on_analogue, ..w.shared.status().clone() })
     }
 }
 

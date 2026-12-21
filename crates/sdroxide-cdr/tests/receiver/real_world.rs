@@ -37,6 +37,15 @@ fn a_radio_off_frequency_beside_an_fm_programme() {
     }
 }
 
+/// No radio is that far off. What fits there is not the station tuned in.
+#[test]
+fn a_signal_far_off_the_dial_is_another_one() {
+    let mut iq = signal(Config { tm: 2, ..Config::default() }, 4.0, RATE);
+    impair::shift(&mut iq, 25_000.0, RATE);
+    let t = receive(&iq, RATE);
+    assert!(!t.locked && t.locks == 0, "{t:?}");
+}
+
 #[test]
 fn a_sample_clock_off_by_100_ppm() {
     for ppm in [-100.0, 100.0] {

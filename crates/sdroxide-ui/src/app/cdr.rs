@@ -3,7 +3,8 @@
 //!
 //! The row at the top is for tuning one in: how far the decoder has got, so
 //! that a station that is there but not playing says *where* it stopped. Below
-//! it come the station with its programmes, and the figures of the signal.
+//! it come the station with its programmes, the analogue one first, and the
+//! figures of the signal.
 
 use eframe::egui::{self, Color32, RichText};
 use sdroxide_types::{CDR_ATTRIBUTION, CdrService, CdrSound, CdrStatus, Command, Mode};
@@ -70,11 +71,15 @@ fn reception(ui: &mut egui::Ui, mode: Mode, status: Option<&CdrStatus>, cmds: &m
         ui.label(RichText::new(notice).size(11.0).color(crate::theme::YELLOW()));
         ui.add_space(8.0);
     }
+    station(ui, d, cmds);
     if !d.locked {
-        ui.label(dim(tr!("cdr-no-signal")));
+        // Of a station that was lost, `station` has said so.
+        if !d.lost() {
+            ui.add_space(8.0);
+            ui.label(dim(tr!("cdr-no-signal")));
+        }
         return;
     }
-    station(ui, d, cmds);
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(4.0);
@@ -118,10 +123,14 @@ fn sound_notice(sound: &CdrSound) -> Option<String> {
     }
 }
 
-/// Who is on the air, and what there is to listen to.
+/// Who is on the air, and what there is to listen to. Nothing at all where there
+/// is no station.
 fn station(ui: &mut egui::Ui, d: &CdrStatus, cmds: &mut Vec<Command>) {
     if !d.network.is_empty() {
-        ui.label(RichText::new(&d.network).size(15.0).strong());
+        // Many stations never set it, and send what their equipment came with.
+        // So it says whose word it is, or it reads like one of ours.
+        ui.label(RichText::new(tr!("cdr-network", name = d.network)).size(12.0))
+            .on_hover_text(tr!("cdr-network", "hint"));
     }
     if !d.country.is_empty() {
         ui.label(dim(&d.country));
@@ -129,7 +138,21 @@ fn station(ui: &mut egui::Ui, d: &CdrStatus, cmds: &mut Vec<Command>) {
     if d.unsupported {
         ui.label(dim(tr!("cdr-unsupported")));
     }
+    if d.lost() {
+        ui.label(RichText::new(tr!("cdr-lost")).size(11.0).color(crate::theme::YELLOW()));
+    }
 
+    if d.analogue || d.on_analogue {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            let chip = crate::chrome::chip(ui, d.on_analogue, tr!("cdr-analogue"))
+                .on_hover_text(tr!("cdr-analogue", "hint"));
+            if chip.clicked() && !d.on_analogue {
+                cmds.push(Command::SetCdrAnalogue);
+            }
+            ui.label(dim("FM"));
+        });
+    }
     let mut programmes = 0;
     for s in &d.services {
         ui.add_space(4.0);
@@ -137,7 +160,7 @@ fn station(ui: &mut egui::Ui, d: &CdrStatus, cmds: &mut Vec<Command>) {
             if s.audio {
                 // The standard gives a programme a number and no name.
                 programmes += 1;
-                let on = d.service == Some(s.id);
+                let on = !d.on_analogue && d.service == Some(s.id);
                 let chip = crate::chrome::chip(ui, on, tr!("cdr-programme", n = programmes))
                     .on_hover_text(tr!("cdr-programme", "hint", id = s.label()));
                 if chip.clicked() && !on {

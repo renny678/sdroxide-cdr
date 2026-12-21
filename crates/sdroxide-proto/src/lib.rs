@@ -1866,7 +1866,10 @@ use sdroxide_types::{
 /// all appended last. This build is not an official sdroxide release, so it
 /// counts from ten thousand up: the official v241 is a different protocol, and
 /// neither side may take the other for its own.
-pub const PROTO_VERSION: u16 = 10_240;
+///
+/// v10241: `CdrStatus::analogue` and `on_analogue`, the FM programme beside a CDR
+/// signal, and `Command::SetCdrAnalogue` to listen to it.
+pub const PROTO_VERSION: u16 = 10_241;
 const VERSION_BYTE: u8 = 0x13;
 
 #[derive(Debug, thiserror::Error)]
@@ -3614,6 +3617,8 @@ mod tests {
                 ..CdrService::default()
             }],
             service: Some(0x1001),
+            analogue: true,
+            on_analogue: true,
             ..CdrStatus::default()
         };
         for sound in [
@@ -3625,8 +3630,10 @@ mod tests {
             let m = ServerMsg::Cdr(CdrStatus { sound, ..status.clone() });
             assert_eq!(decode::<ServerMsg>(&encode(&m).unwrap()).unwrap(), m);
         }
-        let m = ClientMsg::Command(Command::SetCdrService { id: 0x1002 });
-        assert_eq!(decode::<ClientMsg>(&encode(&m).unwrap()).unwrap(), m);
+        for command in [Command::SetCdrService { id: 0x1002 }, Command::SetCdrAnalogue] {
+            let m = ClientMsg::Command(command);
+            assert_eq!(decode::<ClientMsg>(&encode(&m).unwrap()).unwrap(), m);
+        }
         let m = ServerMsg::State(RadioState {
             cdr_unavailable: Some("an audio-only radio".into()),
             ..RadioState::default()

@@ -4299,7 +4299,8 @@ there is none. The widest CDR signal reaches 250 kHz to either side, so **a
 complex sample rate of 1 Msps or more is ample**. Below 512 kHz the decoder is not
 started at all, and the window says so, naming the rate this receiver delivers;
 that is also what a CAT rig handing over demodulated audio gets. The passband is
-drawn at ±250 kHz and there are no filter presets: the decoder reads the real
+drawn at ±250 kHz until the station has said how it sends, and as wide as the
+station is from then on. There are no filter presets: the decoder reads the real
 channel out of the transmission.
 
 **It is not instant.** The decoder needs a few seconds to find the signal and read
@@ -4315,15 +4316,22 @@ the top how far the decoder has got, in the order the stages come:
 | **SIGNAL** | A CDR signal has been found and is being followed. |
 | **PARAMETERS** | The station has said how it sends. |
 | **PROGRAMMES** | The list of its programmes has been read. |
-| **SOUND** | The selected programme is playing. |
+| **SOUND** | The sound of the selected digital programme is being decoded. |
 
-Below that come the name of the network and its country, and a line for each
-programme: a button to listen to it, its bit rate and the format of its sound, and
-the last text it sent. The standard gives programmes numbers and no names, so they
+Below that come the name of the network, as the station sends it, and its country.
+Many stations never set the name and send the one their equipment came with. Then
+comes **Analogue**, where there is an FM programme between the digital sidebands: a
+new station starts with it, since it plays at once. The digital programmes are
+received in the meantime, so changing over needs no new search. What you pick is what
+you hear until you tune away: when the digital signal fails, the window says so, and
+the analogue programme does not take its place by itself, because it may be another
+programme. With NR on, or stereo switched off in WFM, it is mono.
+
+Each digital programme has a line: a button to listen to it, its bit rate and the
+format of its sound, and the last text it sent. The standard gives programmes numbers and no names, so they
 are counted here as the station lists them, and hovering the button shows the
-number. Reception starts with the first programme that has sound; tuning to
-another station goes back to that. Data services are listed as well, and their
-content is not shown.
+number. A station without an analogue programme starts with the first one that has
+sound. Data services are listed as well, and their content is not shown.
 
 Last come the figures of the signal:
 

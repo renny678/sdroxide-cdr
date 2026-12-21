@@ -1406,4 +1406,10 @@ pub enum Command {
     SetCdrService {
         id: u16,
     },
+
+    /// Listen to the analogue FM programme in the middle of the CDR channel
+    /// ([`crate::CdrStatus::analogue`]). Ignored where there is none.
+    ///
+    /// Appended for the usual reason — postcard numbers variants by position.
+    SetCdrAnalogue,
 }

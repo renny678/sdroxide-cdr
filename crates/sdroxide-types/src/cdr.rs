@@ -228,10 +228,19 @@ pub struct CdrStatus {
     pub country: String,
     #[serde(default)]
     pub services: Vec<CdrService>,
-    /// The service being listened to, by [`CdrService::id`]. `None` until one
-    /// with sound has been found.
+    /// The service whose sound is decoded, by [`CdrService::id`]. `None` until
+    /// one with sound has been found. It is the one listened to unless
+    /// [`Self::on_analogue`] says otherwise.
     #[serde(default)]
     pub service: Option<u16>,
+
+    /// There is an analogue FM programme in the middle of the channel, with or
+    /// without a digital signal beside it.
+    #[serde(default)]
+    pub analogue: bool,
+    /// That one is being listened to.
+    #[serde(default)]
+    pub on_analogue: bool,
 
     /// Why no decoder is running, when none can: the sentence names the number
     /// it is about. `None` while decoding is possible, locked or not.
@@ -244,6 +253,28 @@ impl CdrStatus {
     /// them.
     pub fn decoding(&self) -> bool {
         self.locked && self.multiplex && !self.services.is_empty()
+    }
+
+    /// The digital signal of a station that was being received has gone. What
+    /// the status says of the station is from before.
+    pub fn lost(&self) -> bool {
+        !self.services.is_empty() && !(self.locked && self.sys_info)
+    }
+
+    /// How far the station reaches to either side of the dial, in Hz, once it
+    /// has said how it sends.
+    pub fn half_width_hz(&self) -> Option<f32> {
+        if !self.sys_info {
+            return None;
+        }
+        match self.spectrum_mode {
+            1 => Some(50e3),
+            2 => Some(100e3),
+            22 => Some(150e3),
+            9 | 23 => Some(200e3),
+            10 => Some(250e3),
+            _ => None,
+        }
     }
 }
 
@@ -273,8 +304,12 @@ mod tests {
         s.services.push(CdrService { id: 0x1001, audio: true, ..CdrService::default() });
         s.sound = CdrSound::NoDecoder("onair_dra.dll".into());
         assert!(s.decoding());
+        assert!(s.lost(), "nothing of it has been read since it was found");
+        s.sys_info = true;
+        assert!(!s.lost());
         s.locked = false;
-        assert!(!s.decoding());
+        assert!(!s.decoding() && s.lost());
+        assert!(!CdrStatus::default().lost(), "there was none");
     }
 
     #[test]

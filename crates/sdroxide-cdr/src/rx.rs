@@ -40,6 +40,11 @@ use crate::text;
 /// Whole sync carriers of offset tried at a beacon, either way: about 19 kHz,
 /// far more than any tuning error.
 const MAX_SHIFT: i32 = 24;
+/// The furthest a station is taken for the one tuned in. The short beacon's sync
+/// carriers are twice as far apart, and its shifts reach 38 kHz, where a radio
+/// never is: what fits there is a chance likeness in the programme of an FM
+/// station.
+const MAX_OFFSET_HZ: f64 = 15_000.0;
 
 /// How well the scattered pilots have to fit before a lock is believed. A real
 /// signal shows 0.9; the lines of an analogue FM programme 0.2 to 0.4.
@@ -108,6 +113,8 @@ pub struct Undecoded {
 pub struct Telemetry {
     /// Following a signal.
     pub locked: bool,
+    /// On weak evidence, and it has not said anything yet that would settle it.
+    pub doubtful: bool,
     /// Transmission mode of the last lock.
     pub tm: u8,
     /// Spectrum mode of the last lock.
@@ -580,6 +587,10 @@ impl Receiver {
         let first_symbol = nominal + nb as f64 * ((about - nominal) / nb as f64).round();
         let offset_hz = fraction_hz + f64::from(shift) * TxParams::get(probe)?.sync_carrier_hz();
 
+        if offset_hz.abs() > MAX_OFFSET_HZ {
+            return None;
+        }
+
         // Modes 1 and 3 share their beacon; the pilots tell them apart, and
         // tell a signal from the lines of an analogue programme.
         let (layout, pilots) = if nb == 512 {
@@ -680,6 +691,7 @@ impl Receiver {
         let t = &mut self.telemetry;
         t.locks += 1;
         t.locked = true;
+        t.doubtful = a.pilots < SURE_PILOTS;
         t.tm = tm;
         t.sm = sm;
         t.offset_hz = a.offset_hz;
@@ -708,6 +720,7 @@ impl Receiver {
         let t = &mut self.telemetry;
         t.unlocks += 1;
         t.locked = false;
+        t.doubtful = false;
         t.sys_info = None;
         t.multiplex = false;
         t.words = 0;
@@ -734,6 +747,7 @@ impl Receiver {
             Some(si) => {
                 self.telemetry.si_ok += 1;
                 self.telemetry.sys_info = Some(si);
+                self.telemetry.doubtful = false;
                 self.good_at_s = self.now_s();
                 lock.bad_si = 0;
                 lock.si_missed = 0;

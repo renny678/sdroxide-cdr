@@ -10,8 +10,8 @@
 //! A CDR station sends its programmes as OFDM, either in a channel of its own or
 //! in two sidebands beside its analogue FM programme. This crate is the whole
 //! receiver, in Rust: [`CdrDemod`] takes the raw channel I/Q of the receive
-//! chain and gives back the sound of one of the programmes, and what the station
-//! says about itself.
+//! chain and gives back the sound of one of the programmes, the analogue one
+//! included, and what the station says about itself.
 //!
 //! From the antenna to the loudspeaker, the modules are:
 //!
@@ -23,6 +23,7 @@
 //! * `dra`, [`audio`] — the sound. It is coded with DRA+, for which sdroxide has
 //!   no decoder: it is played with an add-on library the user puts beside the
 //!   program;
+//! * `analogue` — the FM programme between the sidebands, where there is one;
 //! * `worker`, [`demod`] — all of it on a thread of its own, behind the
 //!   interface the receive chain knows.
 //!
@@ -33,6 +34,7 @@
 
 #[cfg(test)]
 mod add_on_tests;
+mod analogue;
 pub mod audio;
 pub mod demod;
 mod dra;

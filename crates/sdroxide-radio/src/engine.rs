@@ -1687,6 +1687,13 @@ impl RxChain {
             d.set_cdr_service(id);
         }
     }
+
+    /// Listen to the analogue programme beside the CDR signal.
+    fn set_cdr_analogue(&mut self) {
+        if let Some(d) = self.demod.as_mut() {
+            d.set_cdr_analogue();
+        }
+    }
 }
 
 /// Where a running scan has got to.
@@ -6154,6 +6161,7 @@ fn engine_thread(
         if now >= next_cdr {
             next_cdr = now + CDR_INTERVAL;
             if let Some(cdr) = engine.main.as_mut().and_then(|c| c.take_cdr()) {
+                engine.fit_cdr_passband(&cdr);
                 let _ = engine.event_tx.send(RadioEvent::Cdr(cdr));
             }
         }
@@ -9967,6 +9975,11 @@ impl Engine {
             SetCdrService { id } => {
                 if let Some(c) = self.main.as_mut() {
                     c.set_cdr_service(id);
+                }
+            }
+            SetCdrAnalogue => {
+                if let Some(c) = self.main.as_mut() {
+                    c.set_cdr_analogue();
                 }
             }
             SetToneSquelch { rx, tone } => self.state.rx[rx.index()].tone_sql = tone,
@@ -17542,6 +17555,23 @@ impl Engine {
     /// Withdraw the persistent notice. `Notice(None)` is the documented clear.
     fn clear_notice(&self) {
         let _ = self.event_tx.send(RadioEvent::Notice(None));
+    }
+
+    /// Draw the passband of the main receiver as wide as the CDR station is, once
+    /// it has said so, and as wide as one can be until then. It stays through a
+    /// loss of the digital signal. The decoder reads the whole channel either way:
+    /// this is what the panadapter shades and the BW chip says.
+    fn fit_cdr_passband(&mut self, status: &sdroxide_types::CdrStatus) {
+        let want = match status.half_width_hz() {
+            Some(half) => (-half, half),
+            None if status.services.is_empty() => Mode::Cdr.default_filter(),
+            None => return,
+        };
+        let r = &mut self.state.rx[0];
+        if r.mode == Mode::Cdr && (r.filter_lo, r.filter_hi) != want {
+            (r.filter_lo, r.filter_hi) = want;
+            self.emit_state();
+        }
     }
 
     fn emit_state(&self) {

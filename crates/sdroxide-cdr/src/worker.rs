@@ -280,7 +280,9 @@ fn status(t: &Telemetry, sound: &CdrSound) -> CdrStatus {
     let round = |v: f64, steps: f64| ((v * steps).round() / steps) as f32;
     let si = t.sys_info;
     CdrStatus {
-        locked: t.locked,
+        // A guess that nothing has been read of yet is not worth showing: beside
+        // an FM programme most of them are wrong.
+        locked: t.locked && !t.doubtful,
         sys_info: si.is_some(),
         multiplex: t.multiplex,
         sound: sound.clone(),

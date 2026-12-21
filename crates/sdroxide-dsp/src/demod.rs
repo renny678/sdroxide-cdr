@@ -163,6 +163,9 @@ pub trait Demodulator: Send {
 
     /// Listen to a different service of the CDR multiplex, by its identifier.
     fn set_cdr_service(&mut self, _id: u16) {}
+
+    /// Listen to the analogue programme beside the CDR signal.
+    fn set_cdr_analogue(&mut self) {}
 }
 
 /// The channel rate a mode's demodulator wants from the DDC.
